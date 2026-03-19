@@ -1,0 +1,90 @@
+import axios from 'axios';
+
+const API_BASE = 'http://localhost:5000/api';
+
+const api = axios.create({
+  baseURL: API_BASE,
+  headers: { 'Content-Type': 'application/json' }
+});
+
+// Attach JWT token to every request
+api.interceptors.request.use(config => {
+  const token = localStorage.getItem('token');
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+// ─── Auth ──────────────────────────────────────────
+export const authAPI = {
+  register: (data) => api.post('/auth/register', data),
+  login: (data) => api.post('/auth/login', data),
+};
+
+// ─── Companies ─────────────────────────────────────
+export const companyAPI = {
+  create: (data) => api.post('/companies', data),
+  getAll: () => api.get('/companies'),
+  getById: (id) => api.get(`/companies/${id}`),
+  update: (id, data) => api.put(`/companies/${id}`, data),
+};
+
+// ─── Groups ────────────────────────────────────────
+export const groupAPI = {
+  create: (data) => api.post('/groups', data),
+  getByCompany: (companyId) => api.get(`/groups/${companyId}`),
+  seedStandard: (companyId) => api.post(`/groups/seed/${companyId}`),
+};
+
+// ─── Ledgers ───────────────────────────────────────
+export const ledgerAPI = {
+  create: (data) => api.post('/ledgers', data),
+  getByCompany: (companyId) => api.get(`/ledgers/${companyId}`),
+  getBalance: (ledgerId) => api.get(`/ledgers/balance/${ledgerId}`),
+  delete: (id) => api.delete(`/ledgers/${id}`),
+};
+
+// ─── Vouchers ──────────────────────────────────────
+export const voucherAPI = {
+  create: (data) => api.post('/vouchers', data),
+  getByCompany: (companyId) => api.get(`/vouchers/${companyId}`),
+  getById: (id) => api.get(`/vouchers/detail/${id}`),
+};
+
+// ─── Reports ───────────────────────────────────────
+export const reportsAPI = {
+  trialBalance: (companyId) => api.get(`/reports/trial-balance/${companyId}`),
+  profitLoss: (companyId) => api.get(`/reports/profit-loss/${companyId}`),
+  balanceSheet: (companyId) => api.get(`/reports/balance-sheet/${companyId}`),
+  daybook: (companyId, from, to) => api.get(`/reports/daybook/${companyId}`, { params: { from, to } }),
+  dashboard: (companyId) => api.get(`/reports/dashboard/${companyId}`),
+};
+
+// ─── Inventory ───────────────────────────────────────
+export const inventoryAPI = {
+  createItem: (data) => api.post('/inventory', data),
+  getByCompany: (companyId) => api.get(`/inventory/${companyId}`),
+  updateStock: (itemId, data) => api.post(`/inventory/stock/${itemId}`, data),
+};
+
+// ─── Bank Reconciliation ──────────────────────────────
+export const reconciliationAPI = {
+  importStatement: (data) => api.post('/reconciliation/import', data),
+  getUnmatched: (companyId) => api.get(`/reconciliation/unmatched/${companyId}`),
+  reconcile: (data) => api.post('/reconciliation/reconcile', data),
+};
+
+// ─── Sales & Orders ──────────────────────────────────
+export const salesAPI = {
+  createOrder: (data) => api.post('/sales/orders', data),
+  getOrders: (companyId) => api.get(`/sales/orders/${companyId}`),
+  updateOrder: (id, data) => api.put(`/sales/orders/${id}`, data),
+};
+
+
+// ─── Accounting Utilities ──────────────────────────
+export const accountingAPI = {
+  calculateGST: (data) => api.post('/accounting/calculate-gst', data),
+  scanReceipt: (data) => api.post('/accounting/scan-receipt', data),
+};
+
+export default api;
