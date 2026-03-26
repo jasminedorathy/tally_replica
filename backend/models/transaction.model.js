@@ -6,19 +6,19 @@ module.exports = (sequelize, DataTypes) => {
       primaryKey: true
     },
     debit: {
-      type: DataTypes.DECIMAL(15, 2),
+      type: DataTypes.DOUBLE, // SQLite preferred for decimals
       defaultValue: 0.00
     },
     credit: {
-      type: DataTypes.DECIMAL(15, 2),
+      type: DataTypes.DOUBLE,
       defaultValue: 0.00
     },
     gstRate: {
-      type: DataTypes.DECIMAL(5, 2),
+      type: DataTypes.DOUBLE,
       defaultValue: 0.00
     },
     gstAmount: {
-      type: DataTypes.DECIMAL(15, 2),
+      type: DataTypes.DOUBLE,
       defaultValue: 0.00
     },
     hsnCode: {

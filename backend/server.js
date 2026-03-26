@@ -1,52 +1,66 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const passport = require('passport');
+const jwt = require('jsonwebtoken');
 const { sequelize } = require('./models');
 
+// 1. Initial Config
 dotenv.config();
 
 const app = express();
+const PORT = process.env.PORT || 5000;
 
+// 2. Middleware Strategy
 app.use(cors());
 app.use(express.json());
 
-// ─── Modular Routes ────────────────────────────────────────
-// 1. Authentication
+// 3. Authentication Engine (Passport)
+require('./config/passport');
+app.use(passport.initialize());
+
+// 🚀 CLOUD WORKSPACE HANDLERS (Direct Binding)
+app.get('/api/auth/google', passport.authenticate('google', { 
+  scope: ['profile', 'email'], 
+  session: false 
+}));
+
+app.get('/api/auth/callback', 
+  passport.authenticate('google', { 
+    session: false, 
+    failureRedirect: 'http://localhost:5173/login?error=auth_failed' 
+  }), 
+  (req, res) => {
+    const token = jwt.sign({ id: req.user.id }, process.env.JWT_SECRET, { expiresIn: '1d' });
+    res.redirect(`http://localhost:5173/auth-callback?token=${token}`);
+  }
+);
+
+// 4. Modular Hub Routing
 app.use('/api/auth', require('./modules/auth/auth.routes'));
-
-// 2. Company Management
 app.use('/api/companies', require('./modules/company/company.routes'));
-
-// 3. Accounting Core
 app.use('/api/groups', require('./modules/accounting/group.routes'));
 app.use('/api/ledgers', require('./modules/accounting/ledger.routes'));
 app.use('/api/vouchers', require('./modules/accounting/voucher.routes'));
 app.use('/api/accounting', require('./modules/accounting/accounting.routes'));
-
-// 4. Reports & Analytics
 app.use('/api/reports', require('./modules/reports/reports.routes'));
-
-// 5. Sales & Orders
 app.use('/api/sales', require('./modules/sales/sales.routes'));
-
-// 6. Inventory Management
 app.use('/api/inventory', require('./modules/inventory/inventory.routes'));
-
-// 7. Bank Reconciliation
 app.use('/api/reconciliation', require('./modules/reconciliation/reconciliation.routes'));
 
-// ─── Health check ───
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', modules: ['auth', 'company', 'accounting', 'reports', 'inventory', 'reconciliation', 'sales'] });
-});
+// 5. Health Check
+app.get('/api/ping', (req, res) => res.json({ status: 'active', platform: 'Tally Replica' }));
 
-const PORT = process.env.PORT || 5000;
+// 6. DB Sync & Boot Strategy
+const dialect = process.env.DB_DIALECT || 'sqlite';
+const syncOptions = dialect === 'sqlite' ? {} : { alter: true };
 
-sequelize.sync({ alter: true }).then(() => {
-  console.log('✅ Database synced');
+sequelize.sync(syncOptions).then(() => {
+  console.log(`✅ Ledger Database Synced [${dialect}]`);
   app.listen(PORT, () => {
-    console.log(`🚀 Tally modular backend running on port ${PORT}`);
+    console.log(`🚀 Tally Enterprise Hub online at PORT: ${PORT}`);
   });
 }).catch(err => {
-  console.error('❌ Error syncing database:', err);
+  console.error('❌ Critical Hub Entry Failure:', err.message);
+  process.exit(1);
 });

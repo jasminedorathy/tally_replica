@@ -1,217 +1,425 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, ArrowRight, CheckCircle2, AlertCircle, FileText, Calendar } from 'lucide-react';
-import { ledgerAPI, voucherAPI } from '../../services/api';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft, Save, Plus, Trash2, AlertCircle,
+  CheckCircle2, FileText, Calendar, Hash, AlignLeft,
+  ChevronDown, Loader2, RefreshCw, TrendingUp, TrendingDown,
+  Zap
+} from 'lucide-react';
+import { ledgerAPI, voucherAPI, groupAPI } from '../../services/api';
 
-const VoucherEntryView = ({ onSaveSuccess }) => {
-  const [ledgers, setLedgers] = useState([]);
-  const [entries, setEntries] = useState([
-     { id: Date.now(), ledgerId: '', debit: '', credit: '' },
-     { id: Date.now() + 1, ledgerId: '', debit: '', credit: '' }
-  ]);
+const VOUCHER_TYPES = ['Journal', 'Payment', 'Receipt', 'Contra'];
+
+let _uid = 100;
+const newRow = (type = 'Dr', amount = '') => ({ _id: _uid++, ledgerId: '', type, amount, note: '' });
+
+export default function VoucherEntryView({ onSaveSuccess, onCancel }) {
+  const navigate = useNavigate();
+
+  const [vType,     setVType]     = useState('Journal');
+  const [date,      setDate]      = useState(new Date().toISOString().split('T')[0]);
+  const [refNo,     setRefNo]     = useState('');
   const [narration, setNarration] = useState('');
-  const [voucherType, setVoucherType] = useState('Journal');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const companyId = localStorage.getItem('companyId');
+  const [rows,      setRows]      = useState([newRow('Dr'), newRow('Cr')]);
+  const [ledgers,   setLedgers]   = useState([]);
+  const [saving,    setSaving]    = useState(false);
+  const [saved,     setSaved]     = useState(false);
+  const [postErr,   setPostErr]   = useState('');
+
+  const vNo = useMemo(
+    () => `${vType.slice(0,3).toUpperCase()}-${new Date().getFullYear()}-${String(Math.floor(Math.random()*9000)+1000)}`,
+    [vType]
+  );
+
+  /* ── Load data ─────────────────────────────────────────────── */
+  useEffect(() => {
+    groupAPI.resolveGroups().then(res => {
+      const cid = res.data?.companyId;
+      if (cid && cid !== localStorage.getItem('companyId')) {
+        localStorage.setItem('companyId', cid);
+      }
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
-    if (companyId) {
-      ledgerAPI.getByCompany(companyId).then(res => setLedgers(res.data)).catch(console.error);
-    }
-  }, [companyId]);
+    const cid = localStorage.getItem('companyId');
+    if (!cid) return;
+    ledgerAPI.getByCompany(cid)
+      .then(r => setLedgers(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setLedgers([]));
+  }, []);
 
-  const totalDebit = entries.reduce((sum, e) => sum + parseFloat(e.debit || 0), 0);
-  const totalCredit = entries.reduce((sum, e) => sum + parseFloat(e.credit || 0), 0);
-  const diff = Math.abs(totalDebit - totalCredit);
-  const isBalanced = diff < 0.01 && totalDebit > 0 && totalCredit > 0;
+  /* ── Totals ────────────────────────────────────────────────── */
+  const totalDr = useMemo(() => rows.reduce((s, r) => s + (r.type==='Dr' ? parseFloat(r.amount)||0 : 0), 0), [rows]);
+  const totalCr = useMemo(() => rows.reduce((s, r) => s + (r.type==='Cr' ? parseFloat(r.amount)||0 : 0), 0), [rows]);
+  const diff       = +(Math.abs(totalDr - totalCr).toFixed(2));
+  const isBalanced = diff < 0.01 && totalDr > 0;
+  const filledRows = rows.filter(r => r.ledgerId && parseFloat(r.amount) > 0);
 
-  const updateEntry = (id, field, value) => {
-    setEntries(entries.map(e => {
-      if (e.id === id) {
-         if (field === 'debit' && value !== '') return { ...e, [field]: value, credit: '' };
-         if (field === 'credit' && value !== '') return { ...e, [field]: value, debit: '' };
-         return { ...e, [field]: value };
-      }
-      return e;
-    }));
+  /* ── Remaining type hint ─────────────────────────────────────── */
+  const balanceType = totalDr > totalCr ? 'Cr' : 'Dr';
+
+  /* ── Row helpers ──────────────────────────────────────────── */
+  const updateRow = useCallback((id, field, val) =>
+    setRows(p => p.map(r => r._id === id ? { ...r, [field]: val } : r)), []);
+
+  const removeRow = id => {
+    if (rows.length <= 2) return;
+    setRows(p => p.filter(r => r._id !== id));
   };
 
-  const addLine = () => setEntries([...entries, { id: Date.now(), ledgerId: '', debit: '', credit: '' }]);
-  const removeLine = (id) => entries.length > 2 && setEntries(entries.filter(e => e.id !== id));
+  const addRow = () => setRows(p => [...p, newRow(balanceType, diff > 0 ? diff.toFixed(2) : '')]);
 
-  const handleSave = async () => {
-    if (!isBalanced) return setError('Ensure debits equal credits before posting.');
-    const missingLedgers = entries.some(e => (!e.debit && !e.credit) || (parseFloat(e.debit || 0) > 0 && !e.ledgerId) || (parseFloat(e.credit || 0) > 0 && !e.ledgerId));
-    if (missingLedgers) return setError('Please select a ledger for all entered amounts.');
+  /* ── POST ──────────────────────────────────────────────────── */
+  const handlePost = async () => {
+    setPostErr('');
+    if (!isBalanced) return;
+    const cid = localStorage.getItem('companyId');
+    if (!cid) { setPostErr('Company session expired. Please log out and log in again.'); return; }
 
     setSaving(true);
-    setError('');
     try {
       await voucherAPI.create({
-        companyId,
-        voucherType,
+        companyId: cid,
+        voucherType: vType,
         date: new Date(date).toISOString(),
-        narration,
-        entries: entries.filter(e => parseFloat(e.debit || 0) > 0 || parseFloat(e.credit || 0) > 0).map(e => ({
-          ledgerId: e.ledgerId,
-          debit: parseFloat(e.debit || 0),
-          credit: parseFloat(e.credit || 0)
-        }))
+        narration: narration || `${vType} Entry`,
+        entries: filledRows.map(r => ({
+          ledgerId: r.ledgerId,
+          debit:  r.type === 'Dr' ? parseFloat(r.amount) : 0,
+          credit: r.type === 'Cr' ? parseFloat(r.amount) : 0,
+        })),
       });
-      setEntries([{ id: Date.now(), ledgerId: '', debit: '', credit: '' }, { id: Date.now()+1, ledgerId: '', debit: '', credit: '' }]);
-      setNarration('');
-      if (onSaveSuccess) onSaveSuccess();
-    } catch (err) { setError(err.response?.data?.error || 'Save failed'); }
-    setSaving(false);
+      setSaved(true);
+      setTimeout(() => { if (onSaveSuccess) onSaveSuccess(); else navigate('/vouchers'); }, 900);
+    } catch (err) {
+      setPostErr(err.response?.data?.error || 'Server error — please check the backend.');
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const reset = () => { setRows([newRow('Dr'), newRow('Cr')]); setNarration(''); setRefNo(''); setPostErr(''); setSaved(false); };
+
+  /* ─────────────────────────────────────────────────────────── */
   return (
-    <div className="max-w-6xl mx-auto animate-fade-up font-sans text-gray-900 pb-20">
-       
-       {/* Top Header Card */}
-       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 border-b border-gray-200 pb-6">
+    <div style={{ minHeight:'100vh', background:'#f8fafc', fontFamily:'Inter,system-ui,sans-serif' }}>
+
+      {/* ══ HEADER ═══════════════════════════════════════════ */}
+      <header style={{ background:'#fff', borderBottom:'1px solid #f1f5f9', height:58, display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0 32px', position:'sticky', top:0, zIndex:100, boxShadow:'0 1px 0 #f1f5f9' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:16 }}>
+          <button onClick={() => onCancel ? onCancel() : navigate('/vouchers')}
+            style={btnGhost}>
+            <ArrowLeft size={15} /> Back
+          </button>
+          <div style={{ width:1, height:20, background:'#e2e8f0' }} />
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-[#0f172a]">New Journal Entry</h1>
-            <p className="text-sm font-medium text-gray-500 mt-1">Record manual accounting transactions into the general ledger.</p>
+            <div style={{ fontSize:15, fontWeight:900, color:'#0f172a', lineHeight:1 }}>New {vType} Voucher</div>
+            <div style={{ fontSize:10, color:'#94a3b8', fontWeight:700, textTransform:'uppercase', letterSpacing:'.1em', marginTop:2 }}>Double-Entry · ISO-20022</div>
           </div>
-          <div className="flex items-center gap-3">
-             <div className="flex items-center border border-gray-200 bg-white rounded-xl shadow-sm px-4 py-2 hover:border-blue-500 transition-colors focus-within:ring-2 focus-within:ring-blue-100">
-                <FileText size={16} className="text-gray-400 mr-2" />
-                <select value={voucherType} onChange={e => setVoucherType(e.target.value)} className="bg-transparent text-sm font-bold text-[#0f172a] outline-none cursor-pointer">
-                   {['Journal', 'Payment', 'Receipt', 'Sales', 'Purchase', 'Contra'].map(t => <option key={t} value={t}>{t} Voucher</option>)}
+        </div>
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          {totalDr > 0 && (
+            <div style={{ ...pill, background: isBalanced? '#d1fae5':'#fef3c7', color: isBalanced?'#065f46':'#92400e', border:`1px solid ${isBalanced?'#a7f3d0':'#fde68a'}` }}>
+              {isBalanced ? <CheckCircle2 size={12}/> : <AlertCircle size={12}/>}
+              {isBalanced ? 'BALANCED ✓' : `DIFF ₹${diff.toLocaleString('en-IN',{minimumFractionDigits:2})}`}
+            </div>
+          )}
+          <button onClick={reset} style={btnOutline}><RefreshCw size={13}/> Reset</button>
+          <button onClick={handlePost} disabled={saving||saved||!isBalanced}
+            style={{ ...btnPrimary, background: saved?'#059669': isBalanced?'#1e293b':'#e2e8f0', color: saved||isBalanced?'#fff':'#94a3b8', cursor: isBalanced&&!saving&&!saved?'pointer':'not-allowed', boxShadow: isBalanced&&!saved?'0 4px 14px rgba(30,41,59,.25)':'none' }}>
+            {saving?<><Loader2 size={14} style={{animation:'spin 1s linear infinite'}}/> Posting…</>
+             :saved?<><CheckCircle2 size={14}/> Posted!</>
+                   :<><Save size={14}/> Verify & Post</>}
+          </button>
+        </div>
+      </header>
+
+      <div style={{ maxWidth:1020, margin:'0 auto', padding:'28px 24px', display:'flex', flexDirection:'column', gap:20 }}>
+
+        {postErr && (
+          <div style={{ background:'#fef2f2', border:'1px solid #fecaca', borderRadius:12, padding:'14px 18px', display:'flex', gap:10 }}>
+            <AlertCircle size={16} style={{ color:'#dc2626', marginTop:1, flexShrink:0 }}/>
+            <div><b style={{ color:'#b91c1c', fontSize:13 }}>Failed to post</b><br/><span style={{ color:'#dc2626', fontSize:12 }}>{postErr}</span></div>
+          </div>
+        )}
+
+        {/* ── VOUCHER HEADER ──────────────────────────────── */}
+        <div style={card}>
+          <div style={cardHead}>
+            <div style={{ width:32, height:32, borderRadius:9, background:'#1e293b', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              <FileText size={15} color="#fff" strokeWidth={2.5}/>
+            </div>
+            <div>
+              <div style={cardTitle}>Voucher Header</div>
+              <div style={cardSub}>Transaction Metadata</div>
+            </div>
+          </div>
+          <div style={{ padding:'20px 24px', display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:16 }}>
+            <Field label="Voucher Type" required>
+              <div style={{ position:'relative' }}>
+                <select value={vType} onChange={e=>setVType(e.target.value)} style={inp}>
+                  {VOUCHER_TYPES.map(t=><option key={t}>{t}</option>)}
                 </select>
-             </div>
-             <div className="flex items-center border border-gray-200 bg-white rounded-xl shadow-sm px-4 py-2 hover:border-blue-500 transition-colors focus-within:ring-2 focus-within:ring-blue-100">
-                <Calendar size={16} className="text-gray-400 mr-2" />
-                <input type="date" value={date} onChange={e => setDate(e.target.value)} className="bg-transparent text-sm font-bold text-[#0f172a] outline-none" />
-             </div>
+                <ChevronDown size={13} style={chevron}/>
+              </div>
+            </Field>
+            <Field label="Voucher No.">
+              <div style={{ ...inp, background:'#f8fafc', color:'#2563eb', fontWeight:800, display:'flex', alignItems:'center', gap:6, cursor:'default' }}>
+                <Hash size={13} style={{ color:'#94a3b8' }}/>{vNo}
+              </div>
+            </Field>
+            <Field label="Date" required>
+              <div style={{ position:'relative' }}>
+                <Calendar size={13} style={{ ...chevron, right:'auto', left:10 }}/>
+                <input type="date" value={date} onChange={e=>setDate(e.target.value)} style={{ ...inp, paddingLeft:30 }}/>
+              </div>
+            </Field>
+            <Field label="Reference / Bill No.">
+              <input type="text" value={refNo} onChange={e=>setRefNo(e.target.value)} placeholder="e.g. INV-001" style={inp}/>
+            </Field>
           </div>
-       </div>
+        </div>
 
-       {error && (
-         <div className="mb-6 bg-red-50 border border-red-100 text-red-600 px-4 py-3 rounded-xl flex items-center gap-3 shadow-sm animate-fade-scale">
-            <AlertCircle size={18} />
-            <p className="text-sm font-bold">{error}</p>
-         </div>
-       )}
-
-       {/* Editor Workspace Card */}
-       <div className="bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-gray-100 overflow-hidden flex flex-col">
-          
-          <div className="overflow-x-auto">
-             <table className="w-full text-left border-collapse">
-                <thead>
-                   <tr className="bg-gray-50/80 text-[10px] font-black uppercase tracking-widest text-gray-500 border-b border-gray-100">
-                      <th className="px-6 py-4 w-12 text-center">#</th>
-                      <th className="px-6 py-4">Account (Ledger)</th>
-                      <th className="px-6 py-4 w-48 text-right">Debit (₹)</th>
-                      <th className="px-6 py-4 w-48 text-right">Credit (₹)</th>
-                      <th className="px-6 py-4 w-16 text-center"></th>
-                   </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                   {entries.map((entry, idx) => (
-                      <tr key={entry.id} className="group hover:bg-gray-50/50 transition-colors">
-                         <td className="px-6 py-3 text-xs font-bold text-gray-400 text-center">{idx + 1}</td>
-                         <td className="px-6 py-3">
-                            <select 
-                               value={entry.ledgerId} 
-                               onChange={e => updateEntry(entry.id, 'ledgerId', e.target.value)}
-                               className="w-full bg-transparent text-sm font-semibold text-[#0f172a] outline-none cursor-pointer py-1.5 px-2 rounded hover:bg-gray-100 focus:bg-white focus:ring-2 focus:ring-[#1e3a8a] transition-all"
-                            >
-                               <option value="" disabled>Select an account...</option>
-                               {ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                            </select>
-                         </td>
-                         <td className="px-6 py-3">
-                            <input 
-                               type="number" 
-                               value={entry.debit} 
-                               onChange={e => updateEntry(entry.id, 'debit', e.target.value)}
-                               placeholder="0.00"
-                               className="w-full text-right bg-transparent text-sm font-bold text-[#0f172a] placeholder-gray-300 outline-none py-1.5 px-2 rounded hover:bg-gray-100 focus:bg-white focus:ring-2 focus:ring-[#1e3a8a] transition-all"
-                            />
-                         </td>
-                         <td className="px-6 py-3">
-                            <input 
-                               type="number" 
-                               value={entry.credit} 
-                               onChange={e => updateEntry(entry.id, 'credit', e.target.value)}
-                               placeholder="0.00"
-                               className="w-full text-right bg-transparent text-sm font-bold text-[#0f172a] placeholder-gray-300 outline-none py-1.5 px-2 rounded hover:bg-gray-100 focus:bg-white focus:ring-2 focus:ring-[#1e3a8a] transition-all"
-                            />
-                         </td>
-                         <td className="px-6 py-3 text-center">
-                            <button 
-                               onClick={() => removeLine(entry.id)}
-                               disabled={entries.length <= 2}
-                               className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-300"
-                            >
-                               <Trash2 size={16} />
-                            </button>
-                         </td>
-                      </tr>
-                   ))}
-                </tbody>
-             </table>
+        {/* ── ENTRIES ─────────────────────────────────────── */}
+        <div style={card}>
+          <div style={{ ...cardHead, justifyContent:'space-between' }}>
+            <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+              <div style={{ width:32, height:32, borderRadius:9, background:'#0f172a', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                <TrendingUp size={15} color="#fff" strokeWidth={2.5}/>
+              </div>
+              <div>
+                <div style={cardTitle}>Accounting Entries</div>
+                <div style={cardSub}>Select ledger → choose Dr or Cr → enter amount · Total Dr must = Total Cr to post</div>
+              </div>
+            </div>
+            {isBalanced && <div style={{ ...pill, background:'#d1fae5', color:'#065f46', border:'1px solid #a7f3d0' }}><CheckCircle2 size={13}/> Balanced ✓</div>}
           </div>
 
-          <div className="p-4 border-t border-gray-100 bg-gray-50/30">
-             <button onClick={addLine} className="text-xs font-bold text-[#1e3a8a] hover:text-blue-800 flex items-center gap-2 px-4 py-2 rounded-lg hover:bg-blue-50 transition-colors">
-                <Plus size={14} /> Add new line
-             </button>
+          {/* Column headers */}
+          <div style={{ padding:'14px 24px 4px', display:'grid', gridTemplateColumns:'36px 1fr 120px 150px 1fr 36px', gap:10 }}>
+            {['#','Account / Ledger *','Dr / Cr','Amount (₹)','Line Note',''].map((h,i)=>(
+              <div key={i} style={{ fontSize:10, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.1em', textAlign: i===3?'right':'left' }}>{h}</div>
+            ))}
           </div>
 
-          {/* Aggregation & Action Footer */}
-          <div className="bg-gray-50 p-6 md:p-8 border-t border-gray-200">
-             <div className="flex flex-col lg:flex-row items-start lg:items-end justify-between gap-8">
-                
-                <div className="w-full lg:w-1/2">
-                   <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2">Internal Narration / Notes</label>
-                   <textarea 
-                      value={narration} 
-                      onChange={e => setNarration(e.target.value)}
-                      placeholder="Add memo here..."
-                      rows={2}
-                      className="w-full resize-none bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm font-medium text-[#0f172a] outline-none focus:border-[#1e3a8a] focus:ring-1 focus:ring-[#1e3a8a] transition-all shadow-sm"
-                   />
+          {/* Rows */}
+          <div style={{ padding:'4px 24px 8px' }}>
+            {rows.map((row, idx) => (
+              <div key={row._id} style={{
+                display:'grid', gridTemplateColumns:'36px 1fr 120px 150px 1fr 36px',
+                gap:10, alignItems:'center',
+                padding:'8px 10px', borderRadius:10, marginBottom:5,
+                background: row.type==='Dr' ? '#f0fdf4' : '#fff7ed',
+                border: `1.5px solid ${row.type==='Dr'?'#bbf7d0':'#fed7aa'}`,
+                transition:'all .15s',
+              }}>
+                {/* # */}
+                <div style={{ width:28, height:28, borderRadius:7, background:'#f1f5f9', display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:800, color:'#64748b' }}>{idx+1}</div>
+
+                {/* Ledger select */}
+                <div style={{ position:'relative' }}>
+                  <select value={row.ledgerId} onChange={e=>updateRow(row._id,'ledgerId',e.target.value)}
+                    style={{ ...rowInp, borderColor: row.ledgerId?'#e2e8f0':'#fca5a5', background: row.ledgerId?'#fff':'#fff7f7' }}>
+                    <option value="">← Select a ledger account</option>
+                    {ledgers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                  <ChevronDown size={11} style={{ ...chevron }}/>
                 </div>
 
-                <div className="w-full lg:w-[45%] bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
-                   <div className="flex justify-between items-center mb-3">
-                      <span className="text-xs font-bold text-gray-500">Total Debit</span>
-                      <span className="text-sm font-black text-[#0f172a]">₹{totalDebit.toLocaleString('en-IN', {minimumFractionDigits:2})}</span>
-                   </div>
-                   <div className="flex justify-between items-center mb-4">
-                      <span className="text-xs font-bold text-gray-500">Total Credit</span>
-                      <span className="text-sm font-black text-[#0f172a]">₹{totalCredit.toLocaleString('en-IN', {minimumFractionDigits:2})}</span>
-                   </div>
-                   
-                   <div className={`flex justify-between items-center p-3 rounded-lg border ${isBalanced ? 'bg-green-50 border-green-100 text-green-700' : 'bg-red-50 border-red-100 text-red-600'} transition-colors`}>
-                      <div className="flex items-center gap-2">
-                         {isBalanced ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-                         <span className="text-xs font-black uppercase tracking-widest">{isBalanced ? 'Balanced' : 'Imbalance'}</span>
-                      </div>
-                      <span className="text-sm font-black">₹{diff.toLocaleString('en-IN', {minimumFractionDigits:2})}</span>
-                   </div>
-
-                   <button 
-                      onClick={handleSave} 
-                      disabled={saving || !isBalanced} 
-                      className="w-full mt-4 flex items-center justify-center gap-2 py-3.5 bg-[#0f172a] hover:bg-[#1e3a8a] text-white rounded-xl font-bold text-sm tracking-wide shadow-lg shadow-blue-900/20 transition-all focus:ring-4 focus:ring-blue-100 disabled:opacity-50 disabled:cursor-not-allowed group"
-                   >
-                      {saving ? 'Processing...' : 'Post Journal Entry'}
-                      {!saving && <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />}
-                   </button>
+                {/* Dr / Cr toggle */}
+                <div style={{ display:'flex', borderRadius:8, overflow:'hidden', border:'1.5px solid #e2e8f0', height:36 }}>
+                  {['Dr','Cr'].map(t=>(
+                    <button key={t} onClick={()=>updateRow(row._id,'type',t)} style={{
+                      flex:1, border:'none', cursor:'pointer', fontWeight:800, fontSize:12, letterSpacing:'.04em',
+                      background: row.type===t ? (t==='Dr'?'#059669':'#dc2626') : '#f8fafc',
+                      color: row.type===t ? '#fff' : '#94a3b8',
+                      display:'flex', alignItems:'center', justifyContent:'center', gap:3, transition:'all .15s',
+                    }}>
+                      {t==='Dr'?<TrendingUp size={11}/>:<TrendingDown size={11}/>} {t}
+                    </button>
+                  ))}
                 </div>
 
-             </div>
+                {/* Amount */}
+                <div style={{ position:'relative' }}>
+                  <span style={{ position:'absolute', left:9, top:'50%', transform:'translateY(-50%)', fontSize:12, fontWeight:700, color:'#94a3b8', userSelect:'none' }}>₹</span>
+                  <input type="number" min="0" step="0.01" value={row.amount}
+                    onChange={e=>updateRow(row._id,'amount',e.target.value)} placeholder="0.00"
+                    style={{ ...rowInp, paddingLeft:24, textAlign:'right', fontWeight:800, fontSize:14,
+                      color: row.type==='Dr'?'#059669':'#dc2626',
+                      borderColor: parseFloat(row.amount)>0 ? (row.type==='Dr'?'#86efac':'#fca5a5') : '#e2e8f0' }} />
+                </div>
+
+                {/* Note */}
+                <input type="text" value={row.note} onChange={e=>updateRow(row._id,'note',e.target.value)}
+                  placeholder="Optional note…" style={{ ...rowInp, color:'#64748b', fontSize:12 }}/>
+
+                {/* Delete */}
+                <button onClick={()=>removeRow(row._id)} disabled={rows.length<=2}
+                  style={{ width:28, height:28, borderRadius:6, border:'none', background:'transparent', cursor: rows.length<=2?'not-allowed':'pointer', color:'#cbd5e1', display:'flex', alignItems:'center', justifyContent:'center', transition:'color .15s' }}
+                  onMouseEnter={e=>{ if(rows.length>2) e.currentTarget.style.cssText += 'background:#fee2e2;color:#dc2626;'; }}
+                  onMouseLeave={e=>{ e.currentTarget.style.background='transparent'; e.currentTarget.style.color='#cbd5e1'; }}>
+                  <Trash2 size={13}/>
+                </button>
+              </div>
+            ))}
           </div>
 
-       </div>
+          {/* ── BALANCE NEEDED BANNER ────────────────────────── */}
+          {!isBalanced && totalDr > 0 && (
+            <div style={{
+              margin:'0 24px 16px',
+              background:'linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%)',
+              borderRadius:12, padding:'16px 20px',
+              display:'flex', alignItems:'center', justifyContent:'space-between', gap:16,
+              boxShadow:'0 4px 16px rgba(37,99,235,.25)',
+            }}>
+              <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+                <Zap size={20} color="#fbbf24" strokeWidth={2.5}/>
+                <div>
+                  <div style={{ color:'#fff', fontWeight:800, fontSize:14 }}>
+                    Add a <span style={{ color:'#fbbf24' }}>
+                      {balanceType === 'Cr' ? 'CREDIT' : 'DEBIT'}
+                    </span> of <span style={{ color:'#fbbf24' }}>
+                      ₹{diff.toLocaleString('en-IN',{minimumFractionDigits:2})}
+                    </span> to balance this entry
+                  </div>
+                  <div style={{ color:'rgba(255,255,255,.7)', fontSize:12, marginTop:2 }}>
+                    Current Dr: ₹{totalDr.toFixed(2)} · Current Cr: ₹{totalCr.toFixed(2)} · Difference: ₹{diff.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setRows(p => [...p, newRow(balanceType, diff.toFixed(2))])}
+                style={{
+                  padding:'10px 18px', borderRadius:9, border:'2px solid #fbbf24',
+                  background:'#fbbf24', color:'#1e293b', fontWeight:800, fontSize:13,
+                  cursor:'pointer', display:'flex', alignItems:'center', gap:7,
+                  flexShrink:0, whiteSpace:'nowrap', transition:'all .15s',
+                  boxShadow:'0 2px 8px rgba(251,191,36,.4)',
+                }}
+                onMouseEnter={e=>{ e.currentTarget.style.background='#f59e0b'; }}
+                onMouseLeave={e=>{ e.currentTarget.style.background='#fbbf24'; }}
+              >
+                <Zap size={15}/> Add Balancing {balanceType} Row
+              </button>
+            </div>
+          )}
+
+          {/* Add line button */}
+          <div style={{ padding:'0 24px 20px' }}>
+            <button onClick={addRow} style={{
+              width:'100%', padding:'10px', borderRadius:10, border:'1.5px dashed #bfdbfe',
+              background:'#eff6ff', cursor:'pointer', color:'#2563eb', fontSize:12, fontWeight:700,
+              display:'flex', alignItems:'center', justifyContent:'center', gap:6, transition:'all .15s',
+            }}
+            onMouseEnter={e=>{ e.currentTarget.style.background='#dbeafe'; }}
+            onMouseLeave={e=>{ e.currentTarget.style.background='#eff6ff'; }}>
+              <Plus size={14}/> Add Another Line
+            </button>
+          </div>
+
+          {/* Totals */}
+          <div style={{
+            margin:'0 24px 20px', borderRadius:12, padding:'16px 20px',
+            border:`2px solid ${isBalanced?'#a7f3d0':'#f1f5f9'}`,
+            background: isBalanced?'#f0fdf4':'#f8fafc',
+            display:'grid', gridTemplateColumns:'1fr 1fr 1fr auto',
+            alignItems:'center', gap:16, transition:'all .3s',
+          }}>
+            <div>
+              <div style={{ fontSize:9, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.1em', marginBottom:3 }}>Total Debit</div>
+              <div style={{ fontSize:22, fontWeight:900, color:'#059669' }}>₹ {totalDr.toLocaleString('en-IN',{minimumFractionDigits:2})}</div>
+            </div>
+            <div>
+              <div style={{ fontSize:9, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.1em', marginBottom:3 }}>Total Credit</div>
+              <div style={{ fontSize:22, fontWeight:900, color:'#dc2626' }}>₹ {totalCr.toLocaleString('en-IN',{minimumFractionDigits:2})}</div>
+            </div>
+            <div>
+              <div style={{ fontSize:9, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.1em', marginBottom:3 }}>Difference</div>
+              <div style={{ fontSize:22, fontWeight:900, color: isBalanced?'#059669':'#f59e0b' }}>
+                ₹ {diff.toLocaleString('en-IN',{minimumFractionDigits:2})}
+              </div>
+            </div>
+            <div style={{
+              padding:'10px 18px', borderRadius:10, fontWeight:800, fontSize:13,
+              background: isBalanced?'#059669': totalDr>0?'#f59e0b':'#94a3b8',
+              color:'#fff', whiteSpace:'nowrap',
+            }}>
+              {isBalanced?'✓ Ready to Post': totalDr>0?'Not Balanced':'Awaiting input'}
+            </div>
+          </div>
+        </div>
+
+        {/* ── NARRATION ───────────────────────────────────── */}
+        <div style={{ ...card, padding:'20px 24px' }}>
+          <div style={{ fontSize:13, fontWeight:800, color:'#1e293b', marginBottom:10, display:'flex', alignItems:'center', gap:7 }}>
+            <AlignLeft size={14} style={{ color:'#94a3b8' }}/> Transaction Narration
+          </div>
+          <textarea value={narration} onChange={e=>setNarration(e.target.value)} rows={3}
+            placeholder="e.g. Being the amount paid to ABC Suppliers against Invoice No. INV-001 dated 25-03-2026 via NEFT…"
+            style={{ width:'100%', border:'1px solid #e2e8f0', borderRadius:10, padding:'12px 14px', fontSize:13, color:'#1e293b', resize:'none', outline:'none', fontFamily:'inherit', transition:'border-color .15s' }}
+            onFocus={e=>{ e.target.style.borderColor='#2563eb'; }}
+            onBlur={e=>{ e.target.style.borderColor='#e2e8f0'; }}/>
+          <div style={{ fontSize:10, color:'#94a3b8', marginTop:5, fontWeight:600 }}>{narration.length}/500 characters</div>
+        </div>
+
+        {/* ── BOTTOM ACTION BAR ────────────────────────────── */}
+        <div style={{ ...card, padding:'18px 24px', display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:14 }}>
+          <div style={{ display:'flex', alignItems:'center', gap:20 }}>
+            <Stat label="Total Debit"   value={`₹ ${totalDr.toLocaleString('en-IN',{minimumFractionDigits:2})}`} color="#059669"/>
+            <div style={{ width:1, height:40, background:'#f1f5f9' }}/>
+            <Stat label="Total Credit" value={`₹ ${totalCr.toLocaleString('en-IN',{minimumFractionDigits:2})}`} color="#dc2626"/>
+            <div style={{ width:1, height:40, background:'#f1f5f9' }}/>
+            <div style={{ padding:'8px 14px', borderRadius:9, fontWeight:800, fontSize:13,
+              background: isBalanced?'#d1fae5': totalDr>0?'#fef3c7':'#f1f5f9',
+              color: isBalanced?'#065f46': totalDr>0?'#92400e':'#94a3b8' }}>
+              {isBalanced?'✓ Balanced — Click Post':'⚠ Make Dr = Cr to Post'}
+            </div>
+          </div>
+          <div style={{ display:'flex', gap:10, alignItems:'center' }}>
+            <button onClick={()=>{ if(onCancel) onCancel(); else navigate('/vouchers'); }} style={btnOutline}>Cancel</button>
+            <button onClick={handlePost} disabled={saving||saved||!isBalanced}
+              style={{ ...btnPrimary, background: saved?'#059669': isBalanced?'#1e293b':'#e2e8f0', color: saved||isBalanced?'#fff':'#94a3b8', cursor: isBalanced&&!saving&&!saved?'pointer':'not-allowed', boxShadow: isBalanced&&!saved?'0 6px 20px rgba(30,41,59,.3)':'none', transform: isBalanced?'translateY(0)':'none' }}>
+              {saving?<><Loader2 size={15} style={{animation:'spin 1s linear infinite'}}/> Posting…</>
+               :saved?<><CheckCircle2 size={15}/> Posted!</>
+                     :<><Save size={15}/> Verify & Post Entry</>}
+            </button>
+          </div>
+        </div>
+
+      </div>
     </div>
   );
-};
+}
 
-export default VoucherEntryView;
+/* ── Sub-components ─────────────────────────────────────────────── */
+const Field = ({ label, required, children }) => (
+  <div>
+    <label style={{ display:'block', fontSize:10, fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'.1em', marginBottom:6 }}>
+      {label}{required && <span style={{ color:'#ef4444' }}> *</span>}
+    </label>
+    {children}
+  </div>
+);
+
+const Stat = ({ label, value, color }) => (
+  <div>
+    <div style={{ fontSize:9, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.1em', marginBottom:3 }}>{label}</div>
+    <div style={{ fontSize:20, fontWeight:900, color }}>{value}</div>
+  </div>
+);
+
+/* ── Style tokens ───────────────────────────────────────────────── */
+const card    = { background:'#fff', borderRadius:16, border:'1px solid #f1f5f9', boxShadow:'0 1px 6px rgba(0,0,0,.05)', overflow:'hidden' };
+const cardHead = { padding:'14px 24px', borderBottom:'1px solid #f8fafc', background:'#fafafa', display:'flex', alignItems:'center', gap:10 };
+const cardTitle = { fontSize:13, fontWeight:800, color:'#1e293b' };
+const cardSub   = { fontSize:11, color:'#94a3b8', fontWeight:600, marginTop:1 };
+const pill      = { padding:'5px 12px', borderRadius:999, fontSize:11, fontWeight:800, display:'flex', alignItems:'center', gap:5 };
+const chevron   = { position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', color:'#94a3b8', pointerEvents:'none' };
+const inp       = { width:'100%', border:'1px solid #e2e8f0', borderRadius:9, padding:'10px 12px', fontSize:13, fontWeight:700, color:'#1e293b', background:'#fff', outline:'none', fontFamily:'inherit', appearance:'none', transition:'border-color .15s' };
+const rowInp    = { width:'100%', border:'1px solid #e2e8f0', borderRadius:8, padding:'8px 10px', fontSize:13, fontWeight:600, color:'#1e293b', background:'#fff', outline:'none', fontFamily:'inherit', appearance:'none', height:36, transition:'border-color .15s' };
+const btnGhost  = { display:'flex', alignItems:'center', gap:6, background:'none', border:'none', cursor:'pointer', color:'#64748b', fontSize:13, fontWeight:700, padding:'6px 10px', borderRadius:8, fontFamily:'inherit' };
+const btnOutline = { display:'flex', alignItems:'center', gap:6, padding:'9px 18px', borderRadius:9, border:'1px solid #e2e8f0', background:'#fff', cursor:'pointer', fontSize:13, fontWeight:700, color:'#64748b', fontFamily:'inherit', transition:'all .15s' };
+const btnPrimary = { display:'flex', alignItems:'center', gap:7, padding:'10px 24px', borderRadius:10, border:'none', fontSize:13, fontWeight:800, fontFamily:'inherit', transition:'all .18s', letterSpacing:'-.01em' };

@@ -1,183 +1,226 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowRight, Lock, Mail, AlertCircle, TrendingUp, Shield, Zap } from 'lucide-react';
-import { authAPI, companyAPI } from '../../services/api';
+import React, { useState } from 'react';
+import { 
+  Building2, Mail, Lock, LogIn, ChevronRight, 
+  ShieldCheck, ArrowRight, Activity, Globe, Zap,
+  UserPlus
+} from 'lucide-react';
+import { login, register } from '../../services/api';
 
 const AuthPage = ({ onLogin }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [name, setName] = useState(''); // Only for signup
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setIsLoading(true);
+    setLoading(true);
     setError('');
     try {
       if (isLogin) {
-        const res = await authAPI.login({ email, password });
+        const res = await login(email, password);
         localStorage.setItem('token', res.data.token);
         localStorage.setItem('user', JSON.stringify(res.data.user));
+        if (res.data.companies && res.data.companies.length > 0) {
+          localStorage.setItem('companyId', res.data.companies[0].id);
+        }
+        onLogin();
       } else {
-        await authAPI.register({ email, password, name });
-        const res = await authAPI.login({ email, password });
-        localStorage.setItem('token', res.data.token);
-        localStorage.setItem('user', JSON.stringify(res.data.user));
+        await register(name, email, password);
+        setError('Account created successfully. Please login.');
+        setIsLogin(true);
       }
-      
-      const compRes = await companyAPI.getAll();
-      if (compRes.data.length > 0) {
-        localStorage.setItem('companyId', compRes.data[0].id);
-      }
-      onLogin();
     } catch (err) {
-      setError(err.response?.data?.error || 'Connection failed. Is the backend running?');
+      setError(err.response?.data?.error || 'Authentication failed. Please check credentials.');
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex bg-gray-50 font-sans">
-      {/* Left Column: Branding / Marketing (Visible on md+) */}
-      <div className="hidden lg:flex flex-col justify-between w-[45%] bg-[#0a192f] text-white p-12 relative overflow-hidden">
-        {/* Abstract Background Vectors */}
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-blue-900/30 rounded-full blur-[100px]" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-indigo-900/40 rounded-full blur-[80px]" />
+    <div className="min-h-screen bg-[#f8fafc] flex font-[Inter]">
+      
+      {/* ─── LEFT: BRAND & VITALS ─────────────────────────────── */}
+      <div className="hidden lg:flex w-1/2 bg-slate-900 p-20 flex-col justify-between relative overflow-hidden">
+         <div className="absolute top-0 right-0 w-full h-full opacity-10 pointer-events-none">
+            <div className="absolute top-[-10%] right-[-10%] w-[80%] h-[80%] bg-blue-500 rounded-full blur-[120px]"></div>
+            <div className="absolute bottom-[-10%] left-[-10%] w-[60%] h-[60%] bg-indigo-500 rounded-full blur-[100px]"></div>
+         </div>
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-3 mb-16">
-            <div className="w-10 h-10 rounded shrink-0 flex items-center justify-center border border-white/20 relative overflow-hidden bg-[#1e3a8a]">
-               <div className="absolute top-0 w-full h-1/2 bg-white/10" />
-               <div className="absolute bg-white rounded-full w-4 h-4 shadow-[0_0_15px_rgba(255,255,255,0.8)]" />
+         <div className="relative z-10 space-y-8">
+            <div className="flex items-center gap-4">
+               <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-2xl">
+                  <Building2 size={24} className="text-slate-900" strokeWidth={2.5}/>
+               </div>
+               <div className="leading-tight text-white">
+                  <div className="text-xl font-black tracking-tighter">TALLY REPLICA</div>
+                  <div className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Enterprise Ledger Hub</div>
+               </div>
             </div>
-            <div className="leading-tight">
-               <h1 className="text-xl font-black text-white tracking-tight">TALLY REPLICA</h1>
-               <p className="text-[10px] font-bold text-blue-300 uppercase tracking-widest">SaaS Edition</p>
-            </div>
-          </div>
 
-          <div className="space-y-8 max-w-md">
-            <h2 className="text-4xl font-black leading-tight tracking-tight">
-              The intelligence engine for modern finance.
-            </h2>
-            <p className="text-blue-200 text-sm leading-relaxed font-medium">
-              Join thousands of businesses streamlining their accounting, automating their ledger generation, and uncovering deep financial insights with AI.
-            </p>
-            
-            <div className="space-y-6 pt-8 border-t border-white/10">
-              <div className="flex items-start gap-4">
-                <div className="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center text-blue-400 shrink-0"><Zap size={16} /></div>
-                <div>
-                  <h4 className="font-bold text-sm tracking-wide">Universal Journal Engine</h4>
-                  <p className="text-xs text-blue-300/80 mt-1">Every operational block natively links to the double-entry backend.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-4">
-                <div className="w-8 h-8 rounded-full bg-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0"><TrendingUp size={16} /></div>
-                <div>
-                  <h4 className="font-bold text-sm tracking-wide">Predictive Cash Flow</h4>
-                  <p className="text-xs text-blue-300/80 mt-1">Smart health scores and future pipeline estimation on autopilot.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-4">
-                <div className="w-8 h-8 rounded-full bg-teal-500/20 flex items-center justify-center text-teal-400 shrink-0"><Shield size={16} /></div>
-                <div>
-                  <h4 className="font-bold text-sm tracking-wide">Enterprise Precision</h4>
-                  <p className="text-xs text-blue-300/80 mt-1">Bulletproof authorization, strict audit logging, and normalized indexing.</p>
-                </div>
-              </div>
+            <div className="space-y-12 pt-20">
+               <h1 className="text-5xl font-black text-white tracking-tighter leading-[0.9]">
+                  Architect your <br/> 
+                  <span className="text-blue-500">commercial future.</span>
+               </h1>
+               
+               <div className="space-y-6">
+                  <FeatureItem 
+                    icon={<ShieldCheck size={18}/>} 
+                    title="Immutable Audit Trails" 
+                    desc="Every transaction is cryptographically indexed for total transparency." 
+                  />
+                  <FeatureItem 
+                    icon={<Zap size={18}/>} 
+                    title="Real-time Synchronization" 
+                    desc="Automated reconciliation across multi-node clusters in milliseconds." 
+                  />
+                  <FeatureItem 
+                    icon={<Globe size={18}/>} 
+                    title="Multi-Entity Control" 
+                    desc="Manage global operations from a single high-fidelity terminal." 
+                  />
+               </div>
             </div>
-          </div>
-        </div>
+         </div>
 
-        <div className="relative z-10 text-xs text-blue-400 font-medium tracking-wide">
-          © 2026 Tally Replica Pro. All rights reserved.
-        </div>
+         <div className="relative z-10 flex items-center gap-6 text-slate-500">
+            <div className="text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+               <Activity size={14}/> Systems Live
+            </div>
+            <div className="w-px h-3 bg-slate-800"></div>
+            <div className="text-[10px] font-black uppercase tracking-widest">© 2026 TallyReplica v2.5.0</div>
+         </div>
       </div>
 
-      {/* Right Column: Form */}
-      <div className="flex-1 flex flex-col justify-center items-center p-8 sm:p-12 relative bg-white lg:bg-transparent">
-        <div className="w-full max-w-[420px] bg-white lg:p-10 lg:rounded-3xl lg:shadow-[0_20px_60px_-15px_rgba(0,0,0,0.05)] lg:border lg:border-gray-100">
-          
-          <div className="mb-8">
-            <h3 className="text-2xl font-black text-[#0f172a] tracking-tight mb-2">
-              {isLogin ? 'Sign in to your account' : 'Start your journey'}
-            </h3>
-            <p className="text-sm font-medium text-gray-500">
-              {isLogin ? 'Enter your credentials to access your workspace.' : 'Create an administrator account to bootstrap your ledger.'}
-            </p>
-          </div>
+      {/* ─── RIGHT: AUTH TERMINAL ────────────────────────────── */}
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-10 bg-white lg:rounded-l-[3rem] relative z-20 shadow-[-40px_0_80px_-20px_rgba(0,0,0,0.1)]">
+         <div className="w-full max-w-md space-y-10 py-10">
+            
+            <header className="space-y-3">
+               <h2 className="text-3xl font-black text-slate-900 tracking-tighter">
+                  {isLogin ? 'Authenticate Terminal' : 'Onboard New Node'}
+               </h2>
+               <p className="text-sm font-bold text-slate-400">
+                  {isLogin ? 'Enter credentials to access the enterprise core.' : 'Initialize your enterprise cluster identity.'}
+               </p>
+            </header>
 
-          {error && (
-            <div className="mb-6 bg-red-50 text-red-600 px-4 py-3 rounded-xl border border-red-100 flex items-start gap-3 animate-fade-scale">
-               <AlertCircle size={18} className="mt-0.5 shrink-0" />
-               <p className="text-xs font-bold leading-relaxed">{error}</p>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {!isLogin && (
-               <div>
-                 <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">Full Name</label>
-                 <div className="relative">
-                    <input type="text" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm font-bold text-ink-900 outline-none focus:border-[#1e3a8a] focus:ring-1 focus:ring-[#1e3a8a] transition-all bg-gray-50/50 focus:bg-white" placeholder="John Doe" />
-                 </div>
+            {error && (
+               <div className={`p-4 rounded-2xl flex items-start gap-3 animate-shake border
+                  ${error.includes('successfully') ? 'bg-emerald-50 border-emerald-100 text-emerald-700' : 'bg-red-50 border-red-100 text-red-700'}`}>
+                  <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5
+                     ${error.includes('successfully') ? 'bg-emerald-100' : 'bg-red-100'}`}>
+                     <Lock size={12}/>
+                  </div>
+                  <p className="text-[11px] font-bold leading-tight">{error}</p>
                </div>
             )}
-            
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">Email Address</label>
-              <div className="relative">
-                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400">
-                    <Mail size={16} />
-                 </div>
-                 <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm font-bold text-ink-900 outline-none focus:border-[#1e3a8a] focus:ring-1 focus:ring-[#1e3a8a] transition-all bg-gray-50/50 focus:bg-white" placeholder="you@company.com" />
-              </div>
-            </div>
 
-            <div>
-              <div className="flex justify-between items-center mb-2">
-                 <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400">Password</label>
-                 {isLogin && <a href="#" className="text-[10px] font-bold text-[#1e3a8a] hover:underline tracking-wide">Forgot password?</a>}
-              </div>
-              <div className="relative">
-                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400">
-                    <Lock size={16} />
-                 </div>
-                 <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm font-bold focus:border-[#1e3a8a] focus:ring-1 focus:ring-[#1e3a8a] transition-all bg-gray-50/50 focus:bg-white tracking-widest" placeholder="••••••••" />
-              </div>
-            </div>
-
-            <button type="submit" disabled={isLoading} className="w-full flex items-center justify-center gap-2 py-3.5 bg-[#0f172a] hover:bg-[#1e3a8a] text-white rounded-xl font-bold text-sm tracking-wide shadow-lg shadow-blue-900/20 transition-all focus:ring-4 focus:ring-blue-100 disabled:opacity-70 disabled:cursor-not-allowed mt-2 group">
-              {isLoading ? (
-                 <span className="flex items-center gap-2">
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Processing
-                 </span>
-              ) : (
-                <>
-                  {isLogin ? 'Sign In to Workspace' : 'Create Account'}
-                  <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-                </>
-              )}
+            {/* ══ GOOGLE AUTH TERMINAL ═════════════════════════════════ */}
+            <button 
+               type="button"
+               onClick={() => window.location.href = 'http://localhost:5050/api/auth/google'}
+               className="w-full flex items-center justify-center gap-3 py-4 border border-slate-100 rounded-2xl bg-white hover:bg-slate-50 transition-all font-black text-[11px] uppercase tracking-[0.2em] text-slate-900 shadow-sm"
+            >
+               <Globe size={16} className="text-blue-500" />
+               Sign In with Cloud Workspace
             </button>
-          </form>
 
-          <div className="mt-8 text-center">
-            <p className="text-xs font-semibold text-gray-500">
-              {isLogin ? "Don't have an account?" : "Already scaling your business?"}
-              <button onClick={() => { setIsLogin(!isLogin); setError(''); }} className="ml-2 text-[#1e3a8a] hover:underline focus:outline-none">
-                {isLogin ? "Register now" : "Sign in here"}
-              </button>
-            </p>
-          </div>
-          
-        </div>
+            <div className="flex items-center gap-4 py-2">
+               <div className="flex-1 h-px bg-slate-50"></div>
+               <span className="text-[10px] font-black text-slate-300 uppercase tracking-widest text-center">or direct entry</span>
+               <div className="flex-1 h-px bg-slate-50"></div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-6">
+               <div className="space-y-5">
+                  {!isLogin && (
+                     <div className="space-y-2 animate-fade-down">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                           <UserPlus size={12}/> Authorized Full Name
+                        </label>
+                        <input 
+                           type="text" 
+                           required 
+                           value={name}
+                           onChange={e => setName(e.target.value)}
+                           placeholder="Alexander Hamilton"
+                           className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-50 rounded-2xl font-bold text-slate-900 text-sm outline-none focus:border-blue-500/30 focus:bg-white transition-all shadow-sm"
+                        />
+                     </div>
+                  )}
+
+                  <div className="space-y-2">
+                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                        <Mail size={12}/> Primary Access Identity
+                     </label>
+                     <input 
+                       type="email" 
+                       required 
+                       value={email}
+                       onChange={e => setEmail(e.target.value)}
+                       placeholder="identity@enterprise.com"
+                       className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-50 rounded-2xl font-bold text-slate-900 text-sm outline-none focus:border-blue-500/30 focus:bg-white transition-all shadow-sm"
+                     />
+                  </div>
+
+                  <div className="space-y-2">
+                     <div className="flex justify-between items-center">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                           <Lock size={12}/> Verification Key
+                        </label>
+                        {isLogin && <button type="button" className="text-[10px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-700">Lost Key?</button>}
+                     </div>
+                     <input 
+                       type="password" 
+                       required 
+                       value={password}
+                       onChange={e => setPassword(e.target.value)}
+                       placeholder="••••••••"
+                       className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-50 rounded-2xl font-bold text-slate-900 text-sm outline-none focus:border-blue-500/30 focus:bg-white transition-all shadow-sm"
+                     />
+                  </div>
+               </div>
+
+               <button 
+                 type="submit" 
+                 disabled={loading}
+                 className="w-full py-4 bg-slate-900 text-white rounded-2xl font-black text-xs uppercase tracking-[0.2em] flex items-center justify-center gap-3 shadow-2xl shadow-slate-900/40 hover:-translate-y-1 transition-all active:translate-y-0 disabled:opacity-50"
+               >
+                  {loading ? 'Validating...' : (isLogin ? <>Initialize Access <ArrowRight size={16}/></> : <>Register Identity <ArrowRight size={16}/></>)}
+               </button>
+            </form>
+
+            <footer className="pt-10 border-t border-slate-100 text-center">
+               <p className="text-[11px] font-bold text-slate-400 mb-2">
+                  {isLogin ? "New to the platform?" : "Already have identity?"}
+               </p>
+               <button 
+                  onClick={() => setIsLogin(!isLogin)}
+                  className="px-6 py-2 border-2 border-slate-100 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-900 hover:bg-slate-50 transition-all"
+               >
+                  {isLogin ? 'Request Enrollment' : 'Switch to Authentication'}
+               </button>
+            </footer>
+         </div>
       </div>
     </div>
   );
 };
+
+const FeatureItem = ({ icon, title, desc }) => (
+   <div className="flex items-start gap-4 group">
+      <div className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center text-blue-500 border border-white/10 group-hover:bg-blue-500 group-hover:text-white transition-all duration-300">
+         {icon}
+      </div>
+      <div className="space-y-1">
+         <h4 className="text-[13px] font-black text-white tracking-tight">{title}</h4>
+         <p className="text-xs font-medium text-slate-500 leading-snug">{desc}</p>
+      </div>
+   </div>
+);
 
 export default AuthPage;

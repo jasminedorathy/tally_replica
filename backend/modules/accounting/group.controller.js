@@ -1,6 +1,42 @@
 const { Group, Company } = require('../../models');
 const { standardGroups } = require('../../helpers/tallyGroups');
 
+/**
+ * Auto-resolve: finds the first company, seeds groups if empty,
+ * and returns { companyId, groups }. Used by the frontend to
+ * self-heal a stale localStorage companyId.
+ */
+exports.resolveCompanyGroups = async (req, res) => {
+  try {
+    const company = await Company.findOne({ order: [['createdAt', 'ASC']] });
+    if (!company) return res.status(404).json({ error: 'No company found. Please create a company first.' });
+
+    let groups = await Group.findAll({
+      where: { CompanyId: company.id },
+      order: [['nature', 'ASC'], ['name', 'ASC']]
+    });
+
+    // Auto-seed if empty
+    if (groups.length === 0) {
+      const primaryGroups = standardGroups.filter(g => !g.parent);
+      const groupMap = {};
+      for (const g of primaryGroups) {
+        const c = await Group.create({ name: g.name, nature: g.nature, category: 'Primary', CompanyId: company.id });
+        groupMap[g.name] = c.id;
+      }
+      for (const g of standardGroups.filter(g => g.parent)) {
+        await Group.create({ name: g.name, nature: g.nature, category: 'Sub-Group', parent_id: groupMap[g.parent] || null, CompanyId: company.id });
+      }
+      groups = await Group.findAll({ where: { CompanyId: company.id }, order: [['nature', 'ASC'], ['name', 'ASC']] });
+    }
+
+    res.json({ companyId: company.id, companyName: company.name, groups });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+
 // Create a group under a company
 exports.createGroup = async (req, res) => {
   try {
@@ -21,9 +57,13 @@ exports.createGroup = async (req, res) => {
 // Get all groups for a company (hierarchical)
 exports.getGroups = async (req, res) => {
   try {
+    const { Ledger } = require('../../models');
     const groups = await Group.findAll({
       where: { CompanyId: req.params.companyId },
-      include: [{ model: Group, as: 'SubGroups' }],
+      include: [
+        { model: Group, as: 'SubGroups' },
+        { model: Ledger, as: 'Ledgers' }
+      ],
       order: [['name', 'ASC']]
     });
     res.json(groups);
@@ -75,6 +115,38 @@ exports.seedGroups = async (req, res) => {
     });
 
     res.status(201).json({ message: `${allGroups.length} groups created.`, groups: allGroups });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Update a group
+exports.updateGroup = async (req, res) => {
+  try {
+    const { name, nature, category, parentId } = req.body;
+    const group = await Group.findByPk(req.params.id);
+    if (!group) return res.status(404).json({ error: 'Group not found' });
+    
+    await group.update({ name, nature, category, parent_id: parentId });
+    res.json(group);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Delete a group (only if no subgroups or ledgers attached)
+exports.deleteGroup = async (req, res) => {
+  try {
+    const { Ledger } = require('../../models');
+    const ledgerCount = await Ledger.count({ where: { GroupId: req.params.id } });
+    const subGroupCount = await Group.count({ where: { parent_id: req.params.id } });
+    
+    if (ledgerCount > 0 || subGroupCount > 0) {
+      return res.status(400).json({ error: 'Cannot delete group with existing ledgers or subgroups.' });
+    }
+    
+    await Group.destroy({ where: { id: req.params.id } });
+    res.json({ message: 'Group deleted.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

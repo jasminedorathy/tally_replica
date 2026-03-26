@@ -6,8 +6,11 @@ module.exports = (sequelize, DataTypes) => {
       primaryKey: true
     },
     voucherType: {
-      type: DataTypes.ENUM('Payment', 'Receipt', 'Sales', 'Purchase', 'Journal', 'Contra'),
-      allowNull: false
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      validate: {
+        isIn: [['Payment', 'Receipt', 'Sales', 'Purchase', 'Journal', 'Contra', 'Debit Note', 'Credit Note']]
+      }
     },
     date: {
       type: DataTypes.DATE,

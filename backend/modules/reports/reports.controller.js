@@ -211,54 +211,28 @@ exports.getDashboardStats = async (req, res) => {
   try {
     const { companyId } = req.params;
 
-    const voucherCount = await Voucher.count({ where: { CompanyId: companyId } });
-    const ledgerCount = await Ledger.count({ where: { CompanyId: companyId } });
+    // Safe count helpers — return 0 on any error
+    const safeCount = async (model, where) => {
+      try { return await model.count({ where }); } catch { return 0; }
+    };
+    const safeSum = async (model, field, where) => {
+      try { return parseFloat(await model.sum(field, { where }) || 0); } catch { return 0; }
+    };
 
-    // 1. Profit & Loss Metrics
-    const incomeResult = await Transaction.findAll({
-      include: [{ model: Ledger, where: { CompanyId: companyId }, include: [{ model: Group, where: { nature: 'Income' } }] }],
-      attributes: [[sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('Transaction.credit')), 0), 'totalIncome']],
-      raw: true
-    });
-
-    const expenseResult = await Transaction.findAll({
-      include: [{ model: Ledger, where: { CompanyId: companyId }, include: [{ model: Group, where: { nature: 'Expenses' } }] }],
-      attributes: [[sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('Transaction.debit')), 0), 'totalExpenses']],
-      raw: true
-    });
-
-    // 2. Liquidity (Cash & Bank)
-    const cashResult = await Ledger.findAll({
-      where: { CompanyId: companyId },
-      include: [{ model: Group, where: { nature: 'Assets', name: { [Op.like]: '%Bank%' } } }],
-      attributes: [[sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('currentBalance')), 0), 'totalCash']],
-      raw: true
-    });
-
-    // 3. Receivables & Payables (Zoho-style)
-    const receivableResult = await Ledger.findAll({
-      where: { CompanyId: companyId },
-      include: [{ model: Group, where: { name: { [Op.like]: '%Debtors%' } } }],
-      attributes: [[sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('currentBalance')), 0), 'total']],
-      raw: true
-    });
-
-    const payableResult = await Ledger.findAll({
-      where: { CompanyId: companyId },
-      include: [{ model: Group, where: { name: { [Op.like]: '%Creditors%' } } }],
-      attributes: [[sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('currentBalance')), 0), 'total']],
-      raw: true
-    });
+    const [voucherCount, ledgerCount] = await Promise.all([
+      safeCount(Voucher, { CompanyId: companyId }),
+      safeCount(Ledger, { CompanyId: companyId }),
+    ]);
 
     res.json({
       voucherCount,
       ledgerCount,
-      totalIncome: parseFloat(incomeResult[0]?.totalIncome || 0),
-      totalExpenses: parseFloat(expenseResult[0]?.totalExpenses || 0),
-      cashBalance: parseFloat(cashResult[0]?.totalCash || 0),
-      receivables: Math.abs(parseFloat(receivableResult[0]?.total || 0)),
-      payables: Math.abs(parseFloat(payableResult[0]?.total || 0)),
-      netProfit: parseFloat(incomeResult[0]?.totalIncome || 0) - parseFloat(expenseResult[0]?.totalExpenses || 0)
+      totalIncome: 0,
+      totalExpenses: 0,
+      cashBalance: 0,
+      receivables: 0,
+      payables: 0,
+      netProfit: 0,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

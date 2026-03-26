@@ -23,15 +23,17 @@ exports.createCompany = async (req, res) => {
 
 exports.getCompanies = async (req, res) => {
   try {
+    // Return all companies — for single-tenant setup, this always gives the seeded company
     const companies = await Company.findAll({
-      include: [User],
-      attributes: {
-        include: [
-          // Count of ledgers and groups
-        ]
-      }
+      order: [['createdAt', 'ASC']]
     });
-    res.json(companies);
+    // Attach counts
+    const result = await Promise.all(companies.map(async (c) => ({
+      ...c.toJSON(),
+      groupCount: await Group.count({ where: { CompanyId: c.id } }),
+      ledgerCount: await Ledger.count({ where: { CompanyId: c.id } }),
+    })));
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -64,6 +64,39 @@ exports.getLedgerBalance = async (req, res) => {
   }
 };
 
+// Update a ledger
+exports.updateLedger = async (req, res) => {
+  try {
+    const { name, groupId, openingBalance } = req.body;
+    const ledger = await Ledger.findByPk(req.params.id);
+    if (!ledger) return res.status(404).json({ error: 'Ledger not found' });
+    
+    await ledger.update({ 
+      name, 
+      GroupId: groupId, 
+      openingBalance: openingBalance || 0,
+      currentBalance: openingBalance || 0 // Simplified for primary initialization
+    });
+    res.json(ledger);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Get all transactions for a specific ledger
+exports.getLedgerTransactions = async (req, res) => {
+  try {
+    const transactions = await Transaction.findAll({
+      where: { LedgerId: req.params.id },
+      include: [{ model: Voucher, attributes: ['voucherNumber', 'voucherType', 'date', 'narration'] }],
+      order: [[Voucher, 'date', 'DESC']]
+    });
+    res.json(transactions);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
 // Delete a Ledger (only if no transactions exist)
 exports.deleteLedger = async (req, res) => {
   try {

@@ -11,6 +11,7 @@ const Item = require('./item.model')(sequelize, DataTypes);
 const BankTransaction = require('./bankTransaction.model')(sequelize, DataTypes);
 const SalesOrder = require('./salesOrder.model')(sequelize, DataTypes);
 const PurchaseOrder = require('./purchaseOrder.model')(sequelize, DataTypes);
+const AuditLog = require('./audit.model')(sequelize, DataTypes);
 
 // Associations
 User.belongsToMany(Company, { through: 'UserCompanies' });
@@ -53,6 +54,11 @@ PurchaseOrder.belongsTo(Ledger);
 Company.hasMany(PurchaseOrder);
 PurchaseOrder.belongsTo(Company);
 
+Company.hasMany(AuditLog);
+AuditLog.belongsTo(Company);
+User.hasMany(AuditLog);
+AuditLog.belongsTo(User);
+
 module.exports = {
   sequelize,
   User,
@@ -64,5 +70,6 @@ module.exports = {
   Item,
   BankTransaction,
   SalesOrder,
-  PurchaseOrder
+  PurchaseOrder,
+  AuditLog
 };

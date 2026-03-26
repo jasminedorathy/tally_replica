@@ -23,26 +23,54 @@ class AccountingService {
     // 2. Execute within transaction lock
     const options = dbTransaction ? { transaction: dbTransaction } : {};
     
-    // Create the Voucher (Header)
+    // Create the Voucher (Header) with auto-numbering
+    const prefix = voucherType.substring(0, 3).toUpperCase();
+    const count = await Voucher.count({ where: { CompanyId: companyId, voucherType }, ...options });
+    const voucherNumber = `${prefix}-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+
     const voucher = await Voucher.create({
       CompanyId: companyId,
       voucherType,
+      voucherNumber,
       date: date || new Date(),
-      narration: narration || `Auto-generated ${voucherType} entry for ${reference || 'System Action'}`,
+      narration: narration || `Auto-generated ${voucherType} entry`,
     }, options);
 
     // 3. Create the Transaction Lines
-    const transactionLines = entries.map(entry => {
+    for (const entry of entries) {
       if (!entry.ledgerId) throw new Error('INTEGRITY ERROR: Missing Ledger ID in transaction line.');
-      return {
+      
+      await Transaction.create({
         VoucherId: voucher.id,
         LedgerId: entry.ledgerId,
         debit: parseFloat(entry.debit || 0),
         credit: parseFloat(entry.credit || 0)
-      };
-    });
+      }, options);
 
-    await Transaction.bulkCreate(transactionLines, options);
+      // 4. Update Ledger Real-time Balance (Tally Standard)
+      const ledger = await Ledger.findByPk(entry.ledgerId, options);
+      if (ledger) {
+        const delta = parseFloat(entry.debit || 0) - parseFloat(entry.credit || 0);
+        ledger.currentBalance = parseFloat(ledger.currentBalance) + delta;
+        await ledger.save(options);
+      }
+    }
+
+    // 5. AUDIT TRAIL LOGGING (Module 5: Security & Audit)
+    const { AuditLog } = require('../models');
+    await AuditLog.create({
+      CompanyId: companyId,
+      action: 'CREATE_VOUCHER',
+      tableName: 'Vouchers',
+      recordId: voucher.id,
+      newData: {
+        voucherNumber,
+        voucherType,
+        date,
+        narration,
+        entries
+      }
+    }, options);
 
     return voucher;
   }

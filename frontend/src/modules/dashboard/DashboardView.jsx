@@ -1,80 +1,168 @@
 import React from 'react';
-import { Zap, TrendingUp, ArrowUpRight, Package, ChevronRight } from 'lucide-react';
-import { StatCard } from '../../components/Shared';
+import { 
+  ArrowUpRight, ArrowDownRight, Activity, 
+  CreditCard, Wallet, Users, LayoutDashboard,
+  ChevronRight, Calendar, AlertCircle, TrendingUp
+} from 'lucide-react';
 
-const DashboardView = ({ stats, vouchers, setActiveTab }) => (
-  <div className="space-y-8 animate-fade-up">
-    {/* Financial Snapshot */}
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-       <StatCard title="Total Receivables" amount={stats?.receivables?.toLocaleString('en-IN') || '0'} trend="90% Current" trendType="up" />
-       <StatCard title="Total Payables" amount={stats?.payables?.toLocaleString('en-IN') || '0'} trend="100% On-time" trendType="up" />
-       <StatCard title="Cash on Hand" amount={stats?.cashBalance?.toLocaleString('en-IN') || '0'} trend="-2% vs LW" trendType="down" />
-       <StatCard title="Net Profit" amount={stats?.netProfit?.toLocaleString('en-IN') || '0'} trend="+12% YoY" trendType="up" />
-    </div>
+const DashboardView = ({ stats, vouchers }) => {
+  const formatCurrency = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
 
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-       {/* High-Impact Insight Card */}
-       <div className="lg:col-span-2 space-y-8">
-          <div className="bg-gradient-to-br from-ink-900 via-ink-800 to-primary-900 p-10 rounded-4xl text-white relative overflow-hidden group shadow-float">
-             <div className="absolute top-0 right-0 w-80 h-80 bg-primary-500/10 rounded-full -mr-40 -mt-40 blur-3xl group-hover:bg-primary-500/20 transition-all duration-1000" />
-             <div className="relative z-10">
-                <div className="flex items-center gap-3 mb-4">
-                   <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center backdrop-blur-md border border-white/10">
-                      <Zap size={20} className="text-primary-400" />
-                   </div>
-                   <span className="text-[10px] font-black uppercase tracking-[0.2em] text-primary-400">Business Forecast</span>
-                </div>
-                <h3 className="text-3xl font-black mb-2 tracking-tight">Financial Health: <span className="text-emerald-400">Strong</span></h3>
-                <p className="opacity-60 max-w-lg font-medium text-sm leading-relaxed">Based on your receivables, you have a projected inflow of ₹{stats?.receivables?.toLocaleString('en-IN')} this month.</p>
-                <div className="flex gap-3 mt-8">
-                   <button onClick={() => setActiveTab('Vouchers')} className="bg-primary-600 text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-primary-500 transition-all shadow-glow">Record Payment</button>
-                   <button onClick={() => setActiveTab('GST Invoices')} className="bg-white/10 text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-white/20 transition-all border border-white/10">Tax Summary</button>
-                </div>
-             </div>
-          </div>
+  return (
+    <div className="p-8 max-w-[1600px] mx-auto space-y-10 animate-fade-in">
+      
+      {/* ══ HEADER HUB ══════════════════════════════════════════ */}
+      <div className="flex justify-between items-end">
+        <div>
+           <div className="flex items-center gap-3 mb-2">
+              <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+              <span className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em]">Operational Status: Live</span>
+           </div>
+           <h1 className="text-3xl font-black text-slate-900 tracking-tighter">Enterprise Overview</h1>
+        </div>
+        <div className="p-1 px-4 bg-white rounded-full border border-slate-100 shadow-sm flex items-center gap-3">
+           <Calendar size={14} className="text-slate-400"/>
+           <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">{new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span>
+        </div>
+      </div>
 
-          <div className="bg-white p-10 rounded-4xl border border-gray-100 shadow-sm">
-             <div className="flex justify-between items-center mb-8">
-                <h3 className="font-black text-xl">Liquidity Overview</h3>
-                <div className="bg-surface-50 px-3 py-1.5 rounded-lg text-[10px] font-black text-ink-400 uppercase tracking-widest">Last 12 Months</div>
-             </div>
-             <div className="h-64 bg-surface-50/50 rounded-3xl flex items-center justify-center text-ink-200 font-bold italic border border-dashed border-ink-100">
-                Cash Flow Chart Integration
-             </div>
-          </div>
-       </div>
+      {/* ══ METRIC GRID ══════════════════════════════════════════ */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+         <MetricCard 
+           label="Net Profitability" 
+           value={formatCurrency(stats?.netProfit)} 
+           trend="+12.5%" 
+           positive={true} 
+           icon={<TrendingUp size={20}/>} 
+           color="blue"
+         />
+         <MetricCard 
+           label="Total Revenue" 
+           value={formatCurrency(stats?.totalIncome)} 
+           trend="+8.2%" 
+           positive={true} 
+           icon={<Activity size={20}/>} 
+           color="emerald"
+         />
+         <MetricCard 
+           label="Total Receivables" 
+           value={formatCurrency(stats?.assets)} 
+           trend="-2.4%" 
+           positive={false} 
+           icon={<Users size={20}/>} 
+           color="indigo"
+         />
+         <MetricCard 
+           label="Liquid Capital" 
+           value={formatCurrency(stats?.liabilities)} 
+           trend="+0.5%" 
+           positive={true} 
+           icon={<Wallet size={20}/>} 
+           color="slate"
+         />
+      </div>
 
-       <div className="space-y-8">
-          <div className="bg-white p-10 rounded-4xl border border-gray-100 shadow-sm">
-             <h3 className="font-black text-xl mb-8 flex justify-between items-center">Recent Activity</h3>
-             <div className="space-y-6">
-                {vouchers.length === 0 ? <p className="text-sm font-bold text-ink-300 italic text-center py-10">No recent transactions</p> : 
-                 vouchers.map((v, i) => (
-                   <div key={i} className="flex justify-between items-center group cursor-pointer">
-                      <div className="flex items-center gap-4">
-                         <div className="w-10 h-10 bg-surface-50 rounded-xl flex items-center justify-center text-ink-400 group-hover:text-primary-600 group-hover:bg-primary-50 transition-all">
-                            <Package size={18} />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+         
+         {/* ══ OPERATIONS FEED ══════════════════════════════════════ */}
+         <div className="lg:col-span-2 bg-white rounded-[2rem] border border-slate-100 shadow-lg shadow-slate-200/20 overflow-hidden">
+            <div className="px-8 py-6 border-b border-slate-50 flex items-center justify-between">
+               <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-slate-900 rounded-xl flex items-center justify-center text-white"><Activity size={18}/></div>
+                  <h3 className="font-black text-slate-900 text-lg tracking-tight">Real-time Journal</h3>
+               </div>
+               <button className="text-[10px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-700">Audit All Logs</button>
+            </div>
+            
+            <div className="divide-y divide-slate-50">
+               {vouchers.length === 0 ? (
+                 <div className="py-20 text-center opacity-30">
+                    <AlertCircle size={32} className="mx-auto mb-3"/>
+                    <p className="text-sm font-bold uppercase tracking-wider">No active trajectories detected</p>
+                 </div>
+               ) : (
+                 vouchers.map(v => (
+                   <div key={v.id} className="px-8 py-5 flex items-center justify-between hover:bg-slate-50/50 transition-all group cursor-pointer">
+                      <div className="flex items-center gap-5">
+                         <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border-2 border-white shadow-md
+                            ${v.type === 'Receipt' ? 'bg-emerald-50 text-emerald-600' : 
+                              v.type === 'Payment' ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}`}>
+                            {v.type === 'Receipt' ? <ArrowDownRight size={20}/> : <ArrowUpRight size={20}/>}
                          </div>
                          <div>
-                            <p className="text-sm font-bold text-ink-800 group-hover:text-ink-900">{v.voucherType} #{v.voucherNumber}</p>
-                            <p className="text-[10px] text-ink-400 font-black uppercase">{new Date(v.date).toLocaleDateString()}</p>
+                            <div className="font-black text-slate-900 text-[14px]">{v.narration || 'Journal Transaction'}</div>
+                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">{v.voucherNumber} · {v.type}</div>
                          </div>
                       </div>
-                      <p className="font-black text-ink-900">₹{v.Transactions.reduce((s,t)=>s+(t.debit||t.credit),0).toLocaleString('en-IN')}</p>
+                      <div className="text-right flex items-center gap-6">
+                         <div>
+                            <div className="font-black text-slate-900 text-[15px]">₹{v.Transactions?.reduce((a,t) => a + (parseFloat(t.debit) || 0), 0).toLocaleString('en-IN')}</div>
+                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Settlement Amt</div>
+                         </div>
+                         <div className="w-8 h-8 rounded-full border border-slate-100 flex items-center justify-center text-slate-300 group-hover:bg-slate-900 group-hover:text-white transition-all shadow-sm">
+                            <ChevronRight size={14}/>
+                         </div>
+                      </div>
                    </div>
                  ))
-                }
-             </div>
-             <button onClick={() => setActiveTab('Daybook')} className="w-full mt-10 py-4 bg-surface-50 text-ink-600 rounded-2xl font-black text-xs hover:bg-surface-100 transition-all">View Full Daybook</button>
-          </div>
-          
-          <div className="bg-gradient-to-br from-primary-50 to-indigo-50 p-8 rounded-4xl border border-primary-100">
-             <h4 className="text-primary-900 font-black text-sm mb-2">Smart Recommendation</h4>
-             <p className="text-primary-700 text-xs font-medium leading-relaxed">It seems you have several aged receivables. Setting up automatic delivery reminders could improve cash flow by 15%.</p>
-             <button className="mt-4 text-[10px] font-black uppercase text-primary-600 hover:text-primary-800">Learn More →</button>
-          </div>
-       </div>
+               )}
+            </div>
+         </div>
+
+         {/* ══ SYSTEM VITALS ════════════════════════════════════════ */}
+         <div className="space-y-6">
+            <div className="bg-slate-900 rounded-[2rem] p-8 text-white relative overflow-hidden group shadow-2xl shadow-slate-900/30">
+               <div className="absolute -right-8 -bottom-8 w-40 h-40 bg-blue-500/20 rounded-full blur-3xl group-hover:scale-125 transition-transform duration-700"></div>
+               <div className="relative z-10">
+                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-6">Cloud Infrastructure</p>
+                  <h4 className="text-3xl font-black tracking-tighter mb-2">99.9%</h4>
+                  <p className="text-xs font-bold text-slate-400 leading-relaxed">System integrity is optimal. All ledger clusters are synchronized across nodes.</p>
+                  <div className="mt-8 flex gap-2">
+                     {[1,2,3,4,5].map(i => <div key={i} className="h-8 flex-1 bg-white/10 rounded-md animate-pulse" style={{ animationDelay: `${i*150}ms` }}></div>)}
+                  </div>
+               </div>
+            </div>
+
+            <div className="bg-white rounded-[2rem] border border-slate-100 p-8 shadow-lg shadow-slate-200/10">
+               <div className="flex items-center gap-3 mb-6">
+                  <div className="w-8 h-8 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center"><AlertCircle size={16}/></div>
+                  <h4 className="font-black text-slate-900 tracking-tight">Active Advisories</h4>
+               </div>
+               <div className="space-y-4">
+                  <div className="p-4 bg-orange-50 border border-orange-100 rounded-2xl flex items-start gap-3">
+                     <AlertCircle size={16} className="text-orange-500 shrink-0 mt-0.5"/>
+                     <p className="text-[11px] font-bold text-orange-700 leading-tight">3 Tax Invoices are awaiting customer realization.</p>
+                  </div>
+                  <div className="p-4 bg-blue-50 border border-blue-100 rounded-2xl flex items-start gap-3">
+                     <Users size={16} className="text-blue-500 shrink-0 mt-0.5"/>
+                     <p className="text-[11px] font-bold text-blue-700 leading-tight">New customer entity 'Acme Corp' added to the cluster.</p>
+                  </div>
+               </div>
+            </div>
+         </div>
+
+      </div>
     </div>
+  );
+};
+
+const MetricCard = ({ label, value, trend, positive, icon, color }) => (
+  <div className="bg-white p-7 rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/20 group hover:-translate-y-1 transition-all duration-300">
+     <div className="flex justify-between items-start mb-6">
+        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border-2 border-white shadow-lg
+           ${color === 'blue' ? 'bg-blue-600 text-white shadow-blue-200' : 
+             color === 'emerald' ? 'bg-emerald-600 text-white shadow-emerald-200' : 
+             color === 'indigo' ? 'bg-indigo-600 text-white shadow-indigo-200' : 'bg-slate-900 text-white shadow-slate-200'}`}>
+           {icon}
+        </div>
+        <div className={`px-2 py-1 rounded-full text-[9px] font-black uppercase tracking-wider flex items-center gap-1
+           ${positive ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-red-50 text-red-600 border border-red-100'}`}>
+           {positive ? <ArrowUpRight size={10}/> : <ArrowDownRight size={10}/>}
+           {trend}
+        </div>
+     </div>
+     <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] mb-1">{label}</p>
+     <h3 className="text-2xl font-black text-slate-900 tracking-tighter">{value}</h3>
   </div>
 );
 

@@ -15,10 +15,10 @@ api.interceptors.request.use(config => {
 });
 
 // ─── Auth ──────────────────────────────────────────
-export const authAPI = {
-  register: (data) => api.post('/auth/register', data),
-  login: (data) => api.post('/auth/login', data),
-};
+export const register = (name, email, password) => api.post('/auth/register', { name, email, password });
+export const login = (email, password) => api.post('/auth/login', { email, password });
+
+export const authAPI = { register, login };
 
 // ─── Companies ─────────────────────────────────────
 export const companyAPI = {
@@ -33,13 +33,19 @@ export const groupAPI = {
   create: (data) => api.post('/groups', data),
   getByCompany: (companyId) => api.get(`/groups/${companyId}`),
   seedStandard: (companyId) => api.post(`/groups/seed/${companyId}`),
+  resolveGroups: () => api.get('/groups/resolve'),   // ← auto-heals wrong companyId
+  update: (id, data) => api.put(`/groups/${id}`, data),
+  delete: (id) => api.delete(`/groups/${id}`),
 };
+
 
 // ─── Ledgers ───────────────────────────────────────
 export const ledgerAPI = {
   create: (data) => api.post('/ledgers', data),
   getByCompany: (companyId) => api.get(`/ledgers/${companyId}`),
   getBalance: (ledgerId) => api.get(`/ledgers/balance/${ledgerId}`),
+  getTransactions: (ledgerId) => api.get(`/ledgers/transactions/${ledgerId}`),
+  update: (id, data) => api.put(`/ledgers/${id}`, data),
   delete: (id) => api.delete(`/ledgers/${id}`),
 };
 

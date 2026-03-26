@@ -1,261 +1,379 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { reportsAPI, voucherAPI } from './services/api';
-import {
-  LayoutDashboard,
-  BookOpen,
-  Receipt,
-  BarChart3,
-  Settings,
-  PlusCircle,
-  TrendingUp,
-  Package,
-  Wallet,
-  Search,
-  Download,
-  Sparkles,
-  Shield,
-  Bell,
-  X,
-  Zap,
-  Clock,
-  LogOut,
-  Users,
-  FileText,
-  ShoppingBag,
-  CreditCard,
-  Truck,
-  MinusCircle,
-  ChevronRight,
-} from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 
-import { SidebarItem } from './components/Shared';
-import { CommandPalette, CalculatorModule } from './components/System';
+// ── Components ───────────────────────────────────────────────────
 import AuthPage from './modules/auth/AuthPage';
 import DashboardView from './modules/dashboard/DashboardView';
-import VoucherEntryView from './modules/accounting/VoucherEntryView';
 import ChartOfAccountsView from './modules/accounting/ChartOfAccountsView';
-import AIScannerView from './modules/accounting/AIScannerView';
+import VoucherListView from './modules/accounting/VoucherListView';
+import VoucherEntryView from './modules/accounting/VoucherEntryView';
 import GSTInvoiceView from './modules/tax/GSTInvoiceView';
 import CompanyInfoView from './modules/company/CompanyInfoView';
 import TrialBalanceView from './modules/reports/TrialBalanceView';
 import ProfitLossView from './modules/reports/ProfitLossView';
 import BalanceSheetView from './modules/reports/BalanceSheetView';
 import DaybookView from './modules/reports/DaybookView';
-import CreateLedgerModal from './modules/accounting/CreateLedgerModal';
 import InventoryView from './modules/inventory/InventoryView';
 import BankReconciliationView from './modules/reconciliation/BankReconciliationView';
 import CustomersView from './modules/sales/CustomersView';
 import SalesOrdersView from './modules/sales/SalesOrdersView';
 import PaymentsReceivedView from './modules/sales/PaymentsReceivedView';
-import DeliveryChallansView from './modules/sales/DeliveryChallansView';
-import CreditNotesView from './modules/sales/CreditNotesView';
 
-function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('token'));
-  const [activeTab, setActiveTab] = useState('Dashboard');
-  const [showNotification, setShowNotification] = useState(true);
-  const [showCalculator, setShowCalculator] = useState(false);
-  const [showCreateLedger, setShowCreateLedger] = useState(false);
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
-  const [dashboardStats, setDashboardStats] = useState(null);
-  const [recentVouchers, setRecentVouchers] = useState([]);
-  const companyId = localStorage.getItem('companyId');
+// ── APIs ─────────────────────────────────────────────────────────
+import { reportsAPI, voucherAPI } from './services/api';
 
-  const [onboardingTasks] = useState([
-    { id: 1, text: 'Complete Company Profile', done: true },
-    { id: 2, text: 'Link Bank Account', done: false },
-    { id: 3, text: 'Create First Ledger', done: false },
-    { id: 4, text: 'Set GST Defaults', done: false },
-  ]);
+// ── Icons ─────────────────────────────────────────────────────────
+import {
+  LayoutDashboard, FileText, BookOpen, BarChart2,
+  Package, ArrowLeftRight, Settings, Users, ShoppingBag,
+  Receipt, Wallet, TrendingUp, Shield, LogOut,
+  Bell, ChevronRight, ChevronsLeft, ChevronsRight,
+  Building2, Activity
+} from 'lucide-react';
 
-  const fetchDashboard = useCallback(async () => {
-    if (!companyId) return;
-    try {
-      const [statsRes, vouchersRes] = await Promise.all([
-        reportsAPI.dashboard(companyId),
-        voucherAPI.getByCompany(companyId),
-      ]);
-      setDashboardStats(statsRes.data);
-      setRecentVouchers(Array.isArray(vouchersRes.data) ? vouchersRes.data.slice(0, 5) : []);
-    } catch (err) {
-      console.error('Dashboard fetch error:', err);
-    }
-  }, [companyId]);
+// ═══════════════════════════════════════════════════════════════════
+// NAV STRUCTURE
+// ═══════════════════════════════════════════════════════════════════
+const NAV = [
+  {
+    group: 'Overview',
+    items: [
+      { icon: LayoutDashboard, label: 'Dashboard',        path: '/dashboard' },
+    ]
+  },
+  {
+    group: 'Accounting',
+    items: [
+      { icon: FileText,        label: 'Journal Entries',  path: '/vouchers' },
+      { icon: BookOpen,        label: 'Chart of Accounts',path: '/ledgers' },
+    ]
+  },
+  {
+    group: 'Sales',
+    items: [
+      { icon: Users,           label: 'Customers',        path: '/customers' },
+      { icon: ShoppingBag,     label: 'Sales Orders',     path: '/sales-orders' },
+      { icon: Receipt,         label: 'GST Invoices',     path: '/tax-invoices' },
+      { icon: Wallet,          label: 'Payments',         path: '/payments' },
+    ]
+  },
+  {
+    group: 'Operations',
+    items: [
+      { icon: Package,         label: 'Inventory',        path: '/inventory' },
+      { icon: ArrowLeftRight,  label: 'Reconciliation',   path: '/reconciliation' },
+    ]
+  },
+  {
+    group: 'Reports',
+    items: [
+      { icon: BarChart2,       label: 'Trial Balance',    path: '/reports/trial-balance' },
+      { icon: TrendingUp,      label: 'Profit & Loss',    path: '/reports/pl' },
+      { icon: Shield,          label: 'Balance Sheet',    path: '/reports/bs' },
+      { icon: Activity,        label: 'Day Book',         path: '/reports/daybook' },
+    ]
+  },
+  {
+    group: 'Setup',
+    items: [
+      { icon: Settings,        label: 'Company',          path: '/settings/company' },
+    ]
+  },
+];
 
-  useEffect(() => {
-    if (isAuthenticated && activeTab === 'Dashboard') fetchDashboard();
-  }, [isAuthenticated, activeTab, fetchDashboard]);
+// ═══════════════════════════════════════════════════════════════════
+// SIDEBAR ITEM
+// ═══════════════════════════════════════════════════════════════════
+const NavItem = ({ icon: Icon, label, active, onClick, collapsed }) => (
+  <button
+    onClick={onClick}
+    data-label={label}
+    className={`flex items-center gap-3 w-full transition-all duration-300 group relative
+      ${active ? 'bg-slate-900 text-white shadow-xl shadow-slate-900/10' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}
+      ${collapsed 
+        ? 'justify-center h-12 w-12 mx-auto rounded-2xl p-0 nav-tooltip' 
+        : 'px-4 py-3 rounded-2xl'}`}
+  >
+    <Icon size={20} strokeWidth={active ? 2.5 : 2} className={`transition-transform duration-300 ${active ? 'scale-110' : 'group-hover:scale-110'}`} />
+    {!collapsed && <span className="text-[13px] font-black tracking-tight">{label}</span>}
+    {active && !collapsed && <div className="absolute right-3 w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></div>}
+  </button>
+);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setShowCommandPalette((p) => !p); }
-      if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); setShowCalculator((p) => !p); }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+// ═══════════════════════════════════════════════════════════════════
+// APP SHELL
+// ═══════════════════════════════════════════════════════════════════
+const AppShell = ({ children, onLogout }) => {
+  const navigate   = useNavigate();
+  const { pathname } = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const user = useMemo(() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } }, []);
 
-  if (!isAuthenticated) return <AuthPage onLogin={() => setIsAuthenticated(true)} />;
+  const sidebarW = collapsed ? 68 : 230;
+
+  // Breadcrumb
+  const crumb = useMemo(() => {
+    const parts = pathname.split('/').filter(Boolean);
+    return parts.map(p => p.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())).join(' › ') || 'Dashboard';
+  }, [pathname]);
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC]">
-      {/* Global Overlays */}
-      <CommandPalette isOpen={showCommandPalette} onClose={() => setShowCommandPalette(false)} setActiveTab={setActiveTab} />
-      <CalculatorModule isOpen={showCalculator} />
-      <CreateLedgerModal isOpen={showCreateLedger} onClose={() => setShowCreateLedger(false)} />
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: '#f8fafc' }}>
 
-      {showNotification && (
-        <div className="fixed bottom-8 right-8 bg-ink-900 text-white p-5 pr-12 rounded-3xl shadow-float z-[100] animate-slide-right">
-          <div className="flex items-center gap-4">
-            <div className="w-11 h-11 bg-primary-600 rounded-2xl flex items-center justify-center shadow-glow animate-pulse">
-              <Sparkles size={20} />
+      {/* ─── SIDEBAR ─────────────────────────────────────────── */}
+      <aside style={{
+        width: sidebarW,
+        minWidth: sidebarW,
+        background: '#fff',
+        borderRight: '1px solid #e5e7eb',
+        display: 'flex',
+        flexDirection: 'column',
+        transition: 'width .2s ease-in-out',
+        position: 'relative',
+        zIndex: 50,
+      }}>
+
+        <div className={`flex items-center h-20 border-b border-slate-50 overflow-hidden transition-all duration-300 ${collapsed ? 'justify-center' : 'px-8 gap-3'}`}>
+          <div className="w-10 h-10 rounded-2xl bg-slate-900 flex items-center justify-center shrink-0 shadow-lg shadow-slate-900/10 border-2 border-slate-50">
+            <Building2 size={22} color="#fff" strokeWidth={2.5} />
+          </div>
+          {!collapsed && (
+            <div className="leading-tight animate-fade-in">
+              <div className="text-[14px] font-black text-slate-900 tracking-tighter">TALLY REPLICA</div>
+              <div className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] mt-0.5 whitespace-nowrap">Commercial Hub</div>
             </div>
-            <div>
-              <p className="font-bold text-sm">Smart Insight</p>
-              <p className="text-xs text-ink-400">Your GSTR-1 filing is due soon.</p>
+          )}
+        </div>
+
+        {/* Nav */}
+        <nav className={`flex-1 overflow-y-auto py-6 space-y-6 ${collapsed ? 'px-1' : 'px-4'}`}>
+          {NAV.map(section => (
+            <div key={section.group} className="space-y-1">
+              {!collapsed && (
+                <div className="px-3 mb-2 text-[10px] font-black text-slate-300 uppercase tracking-[0.2em]">
+                  {section.group}
+                </div>
+              )}
+              {collapsed && <div className="mx-4 h-px bg-slate-50 mb-3 mt-1"></div>}
+              <div className="space-y-1">
+                {section.items.map(item => {
+                  const active = pathname === item.path || (item.path !== '/dashboard' && pathname.startsWith(item.path));
+                  return (
+                    <NavItem
+                      key={item.path}
+                      icon={item.icon}
+                      label={item.label}
+                      active={active}
+                      onClick={() => navigate(item.path)}
+                      collapsed={collapsed}
+                    />
+                  );
+                })}
+              </div>
             </div>
-          </div>
-          <button onClick={() => setShowNotification(false)} className="absolute top-4 right-4 text-ink-500 hover:text-white transition-colors">
-            <X size={16} />
-          </button>
-        </div>
-      )}
-
-      {/* Sidebar */}
-      <aside className="w-[260px] bg-white border-r border-gray-200 py-6 flex flex-col fixed h-full z-50">
-        <div className="flex items-center gap-3 mb-8 px-6">
-          <div className="w-8 h-8 rounded shrink-0 flex items-center justify-center border border-gray-200 relative overflow-hidden">
-            <div className="absolute top-0 w-full h-1/2 bg-[#1e3a8a]" />
-            <div className="absolute bottom-0 w-full h-1/2 bg-red-600" />
-            <div className="absolute bg-white rounded-full w-4 h-4" />
-          </div>
-          <div className="leading-tight">
-             <h1 className="text-sm font-black text-[#1e3a8a] tracking-tight">TALLY REPLICA</h1>
-             <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">PLANT ENG.</p>
-          </div>
-        </div>
-
-        <div className="px-6 mb-4">
-            <button onClick={() => setShowCommandPalette(true)} className="w-full flex items-center gap-3 px-4 py-2 rounded border border-gray-200 bg-surface-50 text-ink-400 text-xs font-bold transition-all">
-            <Search size={14} /> <span>Search…</span> <kbd className="ml-auto text-[9px] bg-white px-1.5 py-0.5 rounded shadow-sm">⌘K</kbd>
-            </button>
-        </div>
-
-        <nav className="flex-1 space-y-0.5 overflow-y-auto w-full pb-4 scrollbar-thin">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-6 mb-2 mt-4">General</p>
-          <div className="px-2">
-             <SidebarItem icon={LayoutDashboard} label="Dashboard" active={activeTab === 'Dashboard'} onClick={() => setActiveTab('Dashboard')} />
-             <SidebarItem icon={Sparkles} label="Smart AI Scanner" active={activeTab === 'AI Scanner'} onClick={() => setActiveTab('AI Scanner')} />
-             <SidebarItem icon={PlusCircle} label="Manual Journal" active={activeTab === 'Vouchers'} onClick={() => setActiveTab('Vouchers')} />
-             <SidebarItem icon={BookOpen} label="Chart of Accounts" active={activeTab === 'Chart of Accounts'} onClick={() => setActiveTab('Chart of Accounts')} />
-          </div>
-
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-6 mb-2 pt-4">Sales Cycle</p>
-          <div className="px-2">
-             <SidebarItem icon={Users} label="Customers" active={activeTab === 'Customers'} onClick={() => setActiveTab('Customers')} />
-             <SidebarItem icon={FileText} label="Quotes" active={activeTab === 'Quotes'} onClick={() => setActiveTab('Quotes')} />
-             <SidebarItem icon={ShoppingBag} label="Sales Orders" active={activeTab === 'Sales Orders'} onClick={() => setActiveTab('Sales Orders')} />
-             <SidebarItem icon={Receipt} label="Invoices" active={activeTab === 'GST Invoices'} onClick={() => setActiveTab('GST Invoices')} />
-             <SidebarItem icon={Package} label="Recurring Invoices" active={activeTab === 'Recurring'} onClick={() => setActiveTab('Recurring')} />
-             <SidebarItem icon={Truck} label="Delivery Challans" active={activeTab === 'Challans'} onClick={() => setActiveTab('Challans')} />
-             <SidebarItem icon={Wallet} label="Payments Received" active={activeTab === 'Payments Received'} onClick={() => setActiveTab('Payments Received')} />
-             <SidebarItem icon={MinusCircle} label="Credit Notes" active={activeTab === 'Credit Notes'} onClick={() => setActiveTab('Credit Notes')} />
-          </div>
-
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-6 mb-2 pt-4">Inventory</p>
-          <div className="px-2">
-             <SidebarItem icon={Package} label="Inventory Stock" active={activeTab === 'Inventory'} onClick={() => setActiveTab('Inventory')} />
-          </div>
-
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-6 mb-2 pt-4">Banking</p>
-          <div className="px-2">
-             <SidebarItem icon={Wallet} label="Bank Reconciliation" active={activeTab === 'Reconciliation'} onClick={() => setActiveTab('Reconciliation')} />
-          </div>
-
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-6 mb-2 pt-4">Reports</p>
-          <div className="px-2">
-             <SidebarItem icon={BarChart3} label="Trial Balance" active={activeTab === 'Trial Balance'} onClick={() => setActiveTab('Trial Balance')} />
-             <SidebarItem icon={TrendingUp} label="Profit & Loss" active={activeTab === 'Profit & Loss'} onClick={() => setActiveTab('Profit & Loss')} />
-             <SidebarItem icon={Shield} label="Balance Sheet" active={activeTab === 'Balance Sheet'} onClick={() => setActiveTab('Balance Sheet')} />
-             <SidebarItem icon={BookOpen} label="Daybook" active={activeTab === 'Daybook'} onClick={() => setActiveTab('Daybook')} />
-          </div>
-
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-6 mb-2 pt-4">Configuration</p>
-          <div className="px-2">
-             <SidebarItem icon={Settings} label="Company Master" active={activeTab === 'Company Info'} onClick={() => setActiveTab('Company Info')} />
-          </div>
+          ))}
         </nav>
 
-        <div className="pt-4 px-6 mt-auto">
-          <div className="flex justify-between items-center group cursor-pointer hover:bg-gray-50 p-2 rounded-xl transition-all">
-             <div className="flex gap-3 items-center">
-                 <div className="w-8 h-8 rounded bg-gray-100 flex items-center justify-center font-bold text-xs text-[#1e3a8a]">J</div>
-                 <div className="leading-tight">
-                    <p className="text-xs font-bold text-ink-900">Jasmine dorathy</p>
-                    <p className="text-[9px] font-black text-ink-400 uppercase">ADMIN</p>
-                 </div>
-             </div>
-             <button onClick={() => { localStorage.removeItem('token'); localStorage.removeItem('companyId'); window.location.reload(); }} className="text-gray-400 hover:text-red-500 transition-colors">
-               <LogOut size={14} />
-             </button>
-          </div>
+        {/* Collapse toggle */}
+        <div className="p-3 border-t border-gray-100">
+          <button
+            onClick={() => setCollapsed(c => !c)}
+            className="w-full flex items-center justify-center gap-2 p-2 rounded-md border border-gray-100 bg-gray-50 text-gray-400 hover:text-gray-900 transition-all text-xs font-bold"
+          >
+            {collapsed ? <ChevronsRight size={15} /> : <><ChevronsLeft size={15} /><span>Collapse Sidebar</span></>}
+          </button>
+        </div>
+
+        {/* User card */}
+        <div className="p-4 border-t border-slate-50">
+          <button
+            onClick={onLogout}
+            className={`flex items-center gap-3 w-full p-2.5 rounded-2xl border border-slate-50 hover:border-red-100 hover:bg-red-50 transition-all group ${collapsed ? 'justify-center' : ''}`}
+          >
+            <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center text-white text-[11px] font-black shrink-0 shadow-lg shadow-slate-900/10">
+               {user.email?.substring(0, 1).toUpperCase() || 'A'}
+            </div>
+            {!collapsed && (
+              <div className="flex-1 min-w-0 text-left">
+                <div className="text-[13px] font-black text-slate-900 truncate tracking-tight">{user.email || 'Administrator'}</div>
+                <div className="text-[9px] font-black text-red-500 uppercase tracking-[0.2em] group-hover:text-red-700">Sign Out Console</div>
+              </div>
+            )}
+          </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 ml-[260px] p-8 min-h-screen bg-[#F8FAFC]">
-        <header className="flex justify-between items-center mb-8 border-b border-gray-200 pb-4">
-          <div className="flex items-center text-sm">
-             <span className="text-gray-500 font-semibold">Dashboard &nbsp;/&nbsp;</span>
-             <span className="text-ink-900 font-bold ml-1">{activeTab}</span>
-          </div>
-          <div className="flex items-center gap-6">
-            <div className="text-right leading-tight">
-               <p className="text-[11px] font-bold text-ink-900 border-b border-gray-200 pb-0.5 mb-0.5">{new Date().toLocaleTimeString('en-US')}</p>
-               <p className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">{new Date().toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})}</p>
-            </div>
-            
-            <div className="relative cursor-pointer text-gray-400 hover:text-primary-600 transition-colors">
-               <Bell size={18} />
-               <div className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full border border-white"></div>
-            </div>
+      {/* ─── MAIN CONTENT ────────────────────────────────────── */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-            <div className="flex gap-3 items-center ml-2 border-l border-gray-200 pl-6 cursor-pointer">
-                 <div className="leading-tight text-right">
-                    <p className="text-xs font-bold text-ink-900">Jasmine dorathy</p>
-                    <p className="text-[9px] font-black text-ink-400 uppercase">ADMIN</p>
-                 </div>
-                 <div className="w-9 h-9 rounded-full bg-gray-100 border border-gray-200 flex items-center justify-center font-bold text-sm text-[#1e3a8a]">JD</div>
-                 <ChevronRight size={14} className="text-gray-400 rotate-90" />
+        {/* Top Header */}
+        <header className="h-20 bg-white/80 backdrop-blur-md border-b border-slate-100 flex items-center justify-between px-10 relative z-40 shrink-0">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 rounded-full border border-slate-100">
+               <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Workspace</span>
+               <ChevronRight size={12} className="text-slate-300" />
+               <span className="text-[11px] font-black text-slate-900 uppercase tracking-widest">{crumb}</span>
+            </div>
+          </div>
+
+          {/* Right side */}
+          <div className="flex items-center gap-6">
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-widest border-r border-gray-100 pr-6 mr-1">
+               {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+            </div>
+            <div className="flex items-center gap-2">
+               <div className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center text-gray-400 cursor-pointer hover:bg-gray-100">
+                  <Bell size={16} />
+               </div>
+               <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center text-white text-[10px] font-bold cursor-pointer">
+                  {user.email?.substring(0, 1).toUpperCase() || 'A'}
+               </div>
             </div>
           </div>
         </header>
 
-        {/* Content Router */}
-        {activeTab === 'Dashboard' && <DashboardView stats={dashboardStats} vouchers={recentVouchers} setActiveTab={setActiveTab} onboardingTasks={onboardingTasks} />}
-        {activeTab === 'Vouchers' && <VoucherEntryView onSaveSuccess={fetchDashboard} />}
-        {activeTab === 'Chart of Accounts' && <ChartOfAccountsView onCreateLedger={() => setShowCreateLedger(true)} />}
-        {activeTab === 'AI Scanner' && <AIScannerView />}
-        {activeTab === 'GST Invoices' && <GSTInvoiceView />}
-        {activeTab === 'Company Info' && <CompanyInfoView setActiveTab={setActiveTab} />}
-        {activeTab === 'Trial Balance' && <TrialBalanceView />}
-        {activeTab === 'Profit & Loss' && <ProfitLossView />}
-        {activeTab === 'Balance Sheet' && <BalanceSheetView />}
-        {activeTab === 'Daybook' && <DaybookView />}
-        {activeTab === 'Inventory' && <InventoryView />}
-        {activeTab === 'Reconciliation' && <BankReconciliationView />}
-        {activeTab === 'Customers' && <CustomersView onCreateLedger={() => setShowCreateLedger(true)} />}
-        {activeTab === 'Sales Orders' && <SalesOrdersView />}
-        {activeTab === 'Payments Received' && <PaymentsReceivedView />}
-        {activeTab === 'Quotes' && <SalesOrdersView />}
-        {activeTab === 'Challans' && <DeliveryChallansView />}
-        {activeTab === 'Credit Notes' && <CreditNotesView />}
-        {activeTab === 'Recurring' && <GSTInvoiceView />}
-      </main>
+        {/* Page content */}
+        <main style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+          <div className="animate-fade-up" style={{ animationDuration: '.35s' }}>
+            {children}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// AUTHENTICATED APP
+// ═══════════════════════════════════════════════════════════════════
+function AuthenticatedApp() {
+  const navigate   = useNavigate();
+  const [stats,    setStats]    = useState(null);
+  const [vouchers, setVouchers] = useState([]);
+  const companyId = useMemo(() => localStorage.getItem('companyId'), []);
+
+  const handleLogout = useCallback(() => {
+    ['token', 'companyId', 'user'].forEach(k => localStorage.removeItem(k));
+    window.location.reload();
+  }, []);
+
+  useEffect(() => {
+    if (!companyId) return;
+    Promise.allSettled([
+      reportsAPI.dashboard(companyId),
+      voucherAPI.getByCompany(companyId),
+    ]).then(([s, v]) => {
+      if (s.status === 'fulfilled') setStats(s.value.data);
+      if (v.status === 'fulfilled') setVouchers(Array.isArray(v.value.data) ? v.value.data.slice(0, 5) : []);
+    });
+  }, [companyId]);
+
+  const shell = (Component, props = {}) => (
+    <AppShell onLogout={handleLogout}>
+      <Component {...props} />
+    </AppShell>
+  );
+
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+
+      <Route path="/dashboard" element={
+        <AppShell onLogout={handleLogout}>
+          <DashboardView stats={stats} vouchers={vouchers} setActiveTab={() => {}} />
+        </AppShell>
+      } />
+
+      {/* Accounting */}
+      <Route path="/vouchers" element={
+        <AppShell onLogout={handleLogout}>
+          <VoucherListView 
+            onCreateNew={() => navigate('/vouchers/new')} 
+            onEdit={(v) => navigate(`/vouchers/edit/${v.id}`)}
+            onDelete={async (id) => {
+              try {
+                await voucherAPI.delete(id);
+                window.location.reload();
+              } catch (err) { alert('Cluster Purge Failed: Identity Access Denied'); }
+            }}
+          />
+        </AppShell>
+      } />
+      <Route path="/vouchers/new" element={
+        <VoucherEntryView
+          onSaveSuccess={() => navigate('/vouchers')}
+          onCancel={() => navigate('/vouchers')}
+        />
+      } />
+      <Route path="/vouchers/edit/:id" element={
+        <VoucherEntryView
+          onSaveSuccess={() => navigate('/vouchers')}
+          onCancel={() => navigate('/vouchers')}
+        />
+      } />
+      <Route path="/ledgers"            element={shell(ChartOfAccountsView)} />
+
+      {/* Sales */}
+      <Route path="/customers"          element={shell(CustomersView)} />
+      <Route path="/sales-orders"       element={shell(SalesOrdersView)} />
+      <Route path="/tax-invoices"       element={shell(GSTInvoiceView)} />
+      <Route path="/payments"           element={shell(PaymentsReceivedView)} />
+
+      {/* Operations */}
+      <Route path="/inventory"          element={shell(InventoryView)} />
+      <Route path="/reconciliation"     element={shell(BankReconciliationView)} />
+
+      {/* Reports */}
+      <Route path="/reports/trial-balance" element={shell(TrialBalanceView)} />
+      <Route path="/reports/pl"            element={shell(ProfitLossView)} />
+      <Route path="/reports/bs"            element={shell(BalanceSheetView)} />
+      <Route path="/reports/daybook"       element={shell(DaybookView)} />
+
+      {/* Settings */}
+      <Route path="/settings/company"   element={shell(CompanyInfoView, { setActiveTab: () => {} })} />
+
+      <Route path="/auth-callback" element={<AuthCallback onLogin={() => setAuthed(true)} />} />
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  );
+}
+
+function AuthCallback({ onLogin }) {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const token = searchParams.get('token');
+    if (token) {
+      localStorage.setItem('token', token);
+      onLogin();
+      navigate('/dashboard');
+    } else {
+      navigate('/login?error=auth_failed');
+    }
+  }, [searchParams, onLogin, navigate]);
+
+  return (
+    <div className="h-screen w-full flex items-center justify-center bg-white flex-col gap-4">
+       <div className="w-12 h-12 border-4 border-slate-900 border-t-transparent rounded-full animate-spin"></div>
+       <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Synchronizing Cloud Identity...</p>
     </div>
   );
 }
 
-export default App;
+// ═══════════════════════════════════════════════════════════════════
+// ROOT
+// ═══════════════════════════════════════════════════════════════════
+export default function App() {
+  const [authed, setAuthed] = useState(!!localStorage.getItem('token'));
+
+  if (!authed) {
+    return (
+      <AuthPage
+        onLogin={() => setAuthed(true)}
+        onAuthSuccess={() => setAuthed(true)}
+      />
+    );
+  }
+  return <AuthenticatedApp />;
+}
